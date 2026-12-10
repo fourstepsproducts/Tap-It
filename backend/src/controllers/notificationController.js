@@ -17,6 +17,7 @@ exports.getNotifications = async (req, res) => {
 
     const notifications = await Notification.find(query)
       .sort({ createdAt: -1 })
+      .limit(Math.max(1, Number(req.query.limit) || 20))
       .lean();
 
     res.json(serializeDocs(notifications));

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../services/appwrite_service.dart';
+import '../services/api_client.dart';
 
 class ResetPasswordScreen extends StatefulWidget {
   final String email;
@@ -12,6 +12,7 @@ class ResetPasswordScreen extends StatefulWidget {
 }
 
 class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
+  final _codeController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
   bool _isLoading = false;
@@ -21,6 +22,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
 
   @override
   void dispose() {
+    _codeController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
     super.dispose();
@@ -32,8 +34,8 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
       _errorMessage = null;
     });
 
-    final password = _passwordController.text.trim();
-    final confirmPassword = _confirmPasswordController.text.trim();
+    final password = _passwordController.text;
+    final confirmPassword = _confirmPasswordController.text;
 
     if (password.isEmpty || confirmPassword.isEmpty) {
       setState(() {
@@ -59,24 +61,21 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
       return;
     }
 
-    final appwriteService = AppwriteService();
-    final success = await appwriteService.resetPasswordWithOTP(widget.email, password);
-
-    if (mounted) {
-      setState(() {
-        _isLoading = false;
+    try {
+      await ApiClient().request('POST', '/auth/reset-password', body: {
+        'email': widget.email,
+        'code': _codeController.text.trim(),
+        'password': password,
       });
-
-      if (success) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Password reset successfully. Please login with your new password.')),
-        );
-        Navigator.of(context).popUntil((route) => route.isFirst);
-      } else {
-        setState(() {
-          _errorMessage = 'Failed to reset password. Please check your connection and try again.';
-        });
-      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Password reset. Sign in with your new password.')),
+      );
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    } catch (e) {
+      if (mounted) setState(() => _errorMessage = e is ApiException ? e.message : 'Could not reach the server. Please try again.');
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -137,7 +136,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Create a new password for your account.',
+                      'If your account exists, check your email for a six-digit code. Codes expire after 10 minutes; then you can request another.',
                       style: GoogleFonts.inter(
                         fontSize: 14,
                         color: Colors.grey.shade600,
@@ -146,6 +145,15 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                     ),
                     const SizedBox(height: 32),
                     
+                    TextField(
+                      controller: _codeController,
+                      keyboardType: TextInputType.number,
+                      maxLength: 6,
+                      autofillHints: const [AutofillHints.oneTimeCode],
+                      style: const TextStyle(color: Color(0xFF1E1E1E)),
+                      decoration: const InputDecoration(labelText: 'Recovery code'),
+                    ),
+                    const SizedBox(height: 16),
                     // New Password
                     TextField(
                       controller: _passwordController,

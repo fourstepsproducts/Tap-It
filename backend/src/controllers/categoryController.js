@@ -69,6 +69,7 @@ const deleteCategory = async (req, res) => {
     if (!category) {
       return res.status(404).json({ success: false, message: 'Category not found.' });
     }
+    await require('../models/Item').deleteMany({ userId: req.user.id, categoryId: req.params.id });
     return res.status(200).json({ success: true, message: 'Category deleted successfully.' });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });

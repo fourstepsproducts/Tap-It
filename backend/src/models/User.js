@@ -11,6 +11,10 @@ const UserSchema = new mongoose.Schema(
     password: { type: String, required: true, select: false }, // Preserves original Argon2id or encrypted envelope
     hash: { type: String, default: 'argon2', select: false }, // Matches original Appwrite column name
     hashOptions: { type: mongoose.Schema.Types.Mixed, default: null, select: false },
+    recovery: {
+      type: new mongoose.Schema({ nonce: String, digest: String, expiresAt: Date, attempts: Number }, { _id: false }),
+      select: false,
+    },
     emailVerification: { type: Boolean, default: false },
     phoneVerification: { type: Boolean, default: false },
   },
@@ -20,6 +24,7 @@ const UserSchema = new mongoose.Schema(
     toJSON: {
       transform: (doc, ret) => {
         delete ret.password;
+        delete ret.recovery;
         delete ret.hash;
         delete ret.hashOptions;
         return ret;
@@ -28,6 +33,7 @@ const UserSchema = new mongoose.Schema(
     toObject: {
       transform: (doc, ret) => {
         delete ret.password;
+        delete ret.recovery;
         delete ret.hash;
         delete ret.hashOptions;
         return ret;

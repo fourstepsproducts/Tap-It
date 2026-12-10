@@ -1,4 +1,4 @@
-import 'package:appwrite/appwrite.dart';
+import 'api_client.dart';
 import '../services/appwrite_service.dart';
 
 class AuthService {
@@ -25,15 +25,15 @@ class AuthService {
     try {
       return await _appwrite.login(email: email, password: password);
     } catch (e) {
-      if (e is AppwriteException) {
-        return {'success': false, 'message': e.message ?? 'Login failed'};
+      if (e is ApiException) {
+        return {'success': false, 'message': e.message};
       }
       return {'success': false, 'message': 'Login failed: $e'};
     }
   }
 
   Future<bool> signInWithGoogle() async {
-    // TODO: Implement OAuth with Appwrite
+    // TODO: Implement OAuth
     return false;
   }
 

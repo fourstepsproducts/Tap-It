@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import '../services/appwrite_service.dart';
-import 'package:appwrite/appwrite.dart';
 
 class NotificationProvider extends ChangeNotifier {
   final AppwriteService _appwriteService = AppwriteService();
@@ -30,8 +29,8 @@ class NotificationProvider extends ChangeNotifier {
 
       _notifications = data;
       notifyListeners();
-    } catch (e) {
-      if (e is! AppwriteException || e.code != 401) {}
+    } catch (_) {
+      // Keep the last loaded data when refresh fails.
     } finally {
       if (!silent) {
         _isLoading = false;

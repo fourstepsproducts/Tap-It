@@ -3,7 +3,6 @@ import 'package:flutter/foundation.dart' hide Category;
 import 'package:hive_flutter/hive_flutter.dart';
 import '../models/ledger_transaction.dart';
 import '../services/appwrite_service.dart';
-import 'package:appwrite/appwrite.dart';
 import '../models/transaction.dart';
 import '../models/category.dart';
 import 'transaction_provider.dart';
@@ -74,9 +73,9 @@ class LedgerProvider extends ChangeNotifier {
 
   Future<void> _initHive() async {
     if (_isHiveInitialized) return;
-    _ledgerBox = await Hive.openBox<LedgerTransaction>('ledger');
-    _hiddenPeopleBox = await Hive.openBox<String>('hidden_people');
-    _softDeletedPeopleBox = await Hive.openBox<String>('soft_deleted_people');
+    _ledgerBox = await Hive.openBox<LedgerTransaction>('mongo_ledger');
+    _hiddenPeopleBox = await Hive.openBox<String>('mongo_hidden_people');
+    _softDeletedPeopleBox = await Hive.openBox<String>('mongo_soft_deleted_people');
     _hiddenPeople = _hiddenPeopleBox.values.toList();
     _softDeletedPeople = _softDeletedPeopleBox.values.toList();
     _isHiveInitialized = true;
@@ -127,10 +126,8 @@ class LedgerProvider extends ChangeNotifier {
         _hasMore = false;
         await _ledgerBox.clear();
       }
-    } catch (e) {
-      if (e is! AppwriteException || e.code != 401) {
-        // ignore: empty_catches
-      }
+    } catch (_) {
+      // Keep the last loaded data when refresh fails.
     } finally {
       _isLoading = false;
       if (_ledgerTransactions.isNotEmpty ||

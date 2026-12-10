@@ -3,7 +3,6 @@ import 'package:hive_flutter/hive_flutter.dart';
 import '../models/investment.dart';
 import '../models/investment_transaction.dart';
 import '../services/appwrite_service.dart';
-import 'package:appwrite/appwrite.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/widget_service.dart';
 
@@ -100,9 +99,9 @@ class InvestmentProvider extends ChangeNotifier {
 
   Future<void> _initHive() async {
     if (_isHiveInitialized) return;
-    _investmentBox = await Hive.openBox<Investment>('investments');
+    _investmentBox = await Hive.openBox<Investment>('mongo_investments');
     _transactionBox = await Hive.openBox<InvestmentTransaction>(
-      'investment_transactions',
+      'mongo_investment_transactions',
     );
     _isHiveInitialized = true;
   }
@@ -164,10 +163,8 @@ class InvestmentProvider extends ChangeNotifier {
         _hasMoreTransactions = false;
         await _transactionBox.clear();
       }
-    } catch (e) {
-      if (e is! AppwriteException || e.code != 401) {
-        // ignore: empty_catches
-      }
+    } catch (_) {
+      // Keep the last loaded data when refresh fails.
     } finally {
       _isLoading = false;
       syncWidget();
@@ -565,9 +562,7 @@ class InvestmentProvider extends ChangeNotifier {
 
       // Refetch to sync any remaining server state or confirm empty
       await fetchInvestments();
-    } catch (e) {
-      if (e is AppwriteException && e.code == 401) {
-      } else {}
+    } catch (_) {
       // If server fails, we've already pruned locally.
       // The subsequent fetchInvestments() should restore state if it was a failure to delete.
       await fetchInvestments();

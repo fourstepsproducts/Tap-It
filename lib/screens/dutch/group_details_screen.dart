@@ -303,7 +303,7 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                         const SizedBox(height: 8),
                         Text(
                           provider.error!.contains('user_unauthorized')
-                              ? 'You do not have permission to view expenses in this group. Please check Appwrite "Document Security" settings.'
+                              ? 'You do not have permission to view expenses in this group.'
                               : provider.error!,
                           textAlign: TextAlign.center,
                           style: GoogleFonts.inter(

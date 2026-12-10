@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const Profile = require('../models/Profile');
+const User = require('../models/User');
 const { serializeDoc, serializeList } = require('../utils/serializer');
 
 const generateId = () => crypto.randomBytes(10).toString('hex');
@@ -37,7 +38,7 @@ const updateMyProfile = async (req, res) => {
 
     const profile = await Profile.findOneAndUpdate(
       { userId: req.user.id },
-      { $set: update },
+      { $set: update, $setOnInsert: { _id: generateId() } },
       { returnDocument: 'after', upsert: true }
     );
     return res.status(200).json(serializeDoc(profile));
@@ -53,7 +54,7 @@ const searchProfiles = async (req, res) => {
     if (!query.trim()) {
       return res.status(200).json({ total: 0, documents: [] });
     }
-    const regex = new RegExp(query.trim(), 'i');
+    const regex = new RegExp(query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
     const profiles = await Profile.find({
       $or: [{ name: regex }, { phone: regex }, { email: regex }],
     }).limit(20);
@@ -74,7 +75,20 @@ const getProfilesByIds = async (req, res) => {
   }
 };
 
+async function getByPhone(req, res) {
+  try {
+    const phone = String(req.query.phone || '').trim();
+    const digits = phone.replace(/\D/g, '');
+    if (!digits) return res.json(null);
+    const profile = await Profile.findOne({ phone: { $in: [phone, digits, '+' + digits] } });
+    res.json(serializeDoc(profile));
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+}
+
 module.exports = {
+  getByPhone,
   getMyProfile,
   updateMyProfile,
   searchProfiles,

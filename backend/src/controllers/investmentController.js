@@ -1,3 +1,4 @@
+const { page, dateRange } = require('./collectionFilters');
 const Investment = require('../models/Investment');
 const InvestmentTransaction = require('../models/InvestmentTransaction');
 const { serializeDoc, serializeDocs } = require('../utils/serializer');
@@ -14,7 +15,7 @@ exports.getInvestments = async (req, res) => {
     const query = { userId };
     if (type) query.type = type;
 
-    const investments = await Investment.find(query).sort({ lastUpdated: -1, createdAt: -1 }).lean();
+    const investments = await page(Investment, query, 'investedAmount', req.query);
     res.json(serializeDocs(investments));
   } catch (error) {
     console.error('getInvestments error:', error);
@@ -112,9 +113,9 @@ exports.updateInvestment = async (req, res) => {
 exports.deleteAllInvestments = async (req, res) => {
   try {
     const userId = req.user._id;
-    const result = await Investment.deleteMany({ userId });
+    const result = await Investment.deleteMany({ userId, ...dateRange(req.query, 'lastUpdated') });
     // Also delete associated investment transactions
-    await InvestmentTransaction.deleteMany({ userId });
+    await InvestmentTransaction.deleteMany({ userId, ...dateRange(req.query, 'dateTime') });
     res.json({ message: 'All investments deleted', deletedCount: result.deletedCount });
   } catch (error) {
     console.error('deleteAllInvestments error:', error);

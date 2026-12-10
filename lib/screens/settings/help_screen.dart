@@ -51,7 +51,7 @@ class HelpScreen extends StatelessWidget {
             _buildFAQItem(
               context,
               'Is my data secure?',
-              'Yes, your data is stored securely using Appwrite backend services.',
+              'Yes, your data is stored securely on the backend.',
             ),
 
             const SizedBox(height: 32),

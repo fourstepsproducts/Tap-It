@@ -109,8 +109,7 @@ const login = async (req, res) => {
     if (user.password.startsWith('{')) {
       try {
         const freshHash = await hashPassword(password);
-        user.password = freshHash;
-        await user.save();
+        await User.updateOne({ _id: user._id, password: user.password }, { $set: { password: freshHash } });
       } catch (upgradeErr) {
         console.warn('Password upgrade notice:', upgradeErr.message);
       }
@@ -167,7 +166,93 @@ const logout = async (req, res) => {
   });
 };
 
+const challengeDuration = 10 * 60 * 1000;
+const maxAttempts = 5;
+
+function recoveryConfig() {
+  const { RESEND_API_KEY: key, RECOVERY_FROM_EMAIL: from, RECOVERY_OTP_SECRET: secret } = process.env;
+  return key && from && secret && Buffer.byteLength(secret) >= 32 ? { key, from, secret } : null;
+}
+
+function recoveryEmail(value) {
+  if (typeof value !== 'string') return null;
+  const email = value.trim().toLowerCase();
+  return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null;
+}
+
+function otpDigest(secret, email, nonce, code) {
+  return crypto.createHmac('sha256', secret).update(JSON.stringify([email, nonce, code])).digest('hex');
+}
+
+async function deliverRecoveryCode(config, email, code, nonce) {
+  try {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + config.key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        from: config.from, to: [email], subject: 'Tap-It password recovery',
+        text: 'Your Tap-It password recovery code is ' + code + '. It expires in 10 minutes.',
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) throw new Error('Mail provider rejected request');
+  } catch {
+    console.error('Recovery email delivery failed. Check server mail configuration.');
+    // Allow another delivery after a short cooldown, without accepting an undelivered code.
+    await User.updateOne({ email, 'recovery.nonce': nonce }, {
+      $set: { 'recovery.attempts': maxAttempts, 'recovery.expiresAt': new Date(Date.now() + 60000) },
+    });
+  }
+}
+
+const requestRecovery = async (req, res) => {
+  const config = recoveryConfig();
+  if (!config) return res.status(503).json({ success: false, message: 'Password recovery is not configured.' });
+  const email = recoveryEmail(req.body?.email);
+  if (!email) return res.status(400).json({ success: false, message: 'Enter a valid email address.' });
+  const code = crypto.randomInt(1000000).toString().padStart(6, '0');
+  const nonce = crypto.randomBytes(16).toString('hex');
+  // A resend cannot replace an active challenge or refresh its attempt budget.
+  const result = await User.updateOne({
+    email, $or: [{ recovery: { $exists: false } }, { 'recovery.expiresAt': { $lte: new Date() } }],
+  }, { $set: { recovery: { nonce, digest: otpDigest(config.secret, email, nonce, code),
+    expiresAt: new Date(Date.now() + challengeDuration), attempts: 0 } } });
+  if (result.modifiedCount) {
+    // Do not reveal account existence via response status or mail-provider latency.
+    void deliverRecoveryCode(config, email, code, nonce).catch(() => console.error('Recovery cleanup failed.'));
+  }
+  return res.status(202).json({ success: true, message: 'If this account exists, check your email for the recovery code.' });
+};
+
+const resetPassword = async (req, res) => {
+  const config = recoveryConfig();
+  if (!config) return res.status(503).json({ success: false, message: 'Password recovery is not configured.' });
+  const email = recoveryEmail(req.body?.email);
+  const { code, password } = req.body || {};
+  if (!email || typeof code !== 'string' || !/^\d{6}$/.test(code) ||
+      typeof password !== 'string' || password.length < 8 || password.length > 1024) {
+    return res.status(400).json({ success: false, message: 'Enter a six-digit code and a password of 8 to 1024 characters.' });
+  }
+  const invalid = () => res.status(400).json({ success: false, message: 'Invalid or expired code. Codes expire after 10 minutes or five attempts.' });
+  // Reserve an attempt atomically so concurrent submissions cannot evade the cap.
+  const user = await User.findOneAndUpdate({
+    email, 'recovery.expiresAt': { $gt: new Date() }, 'recovery.attempts': { $lt: maxAttempts },
+  }, { $inc: { 'recovery.attempts': 1 } }).select('+recovery');
+  if (!user) return invalid();
+  const { nonce, digest } = user.recovery;
+  const supplied = otpDigest(config.secret, email, nonce, code);
+  if (!crypto.timingSafeEqual(Buffer.from(supplied, 'hex'), Buffer.from(digest, 'hex'))) return invalid();
+  const hashed = await hashPassword(password);
+  const result = await User.updateOne({
+    _id: user._id, email, 'recovery.nonce': nonce, 'recovery.expiresAt': { $gt: new Date() },
+  }, { $set: { password: hashed, hash: 'argon2' }, $unset: { recovery: 1, hashOptions: 1 } });
+  if (!result.modifiedCount) return invalid();
+  return res.json({ success: true });
+};
+
 module.exports = {
+  requestRecovery,
+  resetPassword,
   register,
   login,
   getMe,

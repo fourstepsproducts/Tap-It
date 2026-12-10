@@ -38,6 +38,7 @@ dependencies:
   flutter_animate: ^4.5.0
   google_fonts: ^6.1.0
   shared_preferences: ^2.3.0
+  http: ^1.6.0
   intl: ^0.19.0
   
   # Appwrite SDK for self-hosted backend
@@ -66,7 +67,6 @@ dependencies:
   nanoid: ^1.0.0
   fast_contacts: ^5.0.1
   image_picker: ^1.1.2
-  mailer: ^7.2.0
 
 
 dev_dependencies:

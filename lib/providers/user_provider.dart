@@ -4,7 +4,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import '../models/user_profile.dart';
 import '../services/auth_service.dart';
 import '../services/appwrite_service.dart';
-import 'package:appwrite/appwrite.dart';
+import '../services/api_client.dart';
 
 class UserProvider extends ChangeNotifier {
   final AuthService _authService = AuthService();
@@ -52,8 +52,8 @@ class UserProvider extends ChangeNotifier {
 
   Future<void> _initHive() async {
     if (_isHiveInitialized) return;
-    _userBox = await Hive.openBox<UserProfile>('user_profile');
-    _settingsBox = await Hive.openBox('user_settings');
+    _userBox = await Hive.openBox<UserProfile>('mongo_user_profile');
+    _settingsBox = await Hive.openBox('mongo_user_settings');
     _isHiveInitialized = true;
 
     // Load banks and primary methods
@@ -145,15 +145,12 @@ class UserProvider extends ChangeNotifier {
         await _userBox.clear();
       }
     } catch (e) {
-      if (e is AppwriteException && e.code == 401) {
+      if (e is ApiException && e.code == 401) {
         // Definitely not logged in
         _isAuthenticated = false;
         _user = null;
         if (_isHiveInitialized) await _userBox.clear();
       } else {
-        if (e is! AppwriteException || e.code != 401) {
-          // ignore: empty_catches
-        }
         // On other errors (offline), trust cache.
         if (_user != null) {
           _isAuthenticated = true;
@@ -182,29 +179,7 @@ class UserProvider extends ChangeNotifier {
       }
       return result;
     } catch (e) {
-      String msg = 'Login failed. Please try again.';
-
-      if (e is AppwriteException) {
-        switch (e.type) {
-          case 'user_invalid_credentials':
-          case 'user_invalid_token':
-            msg = 'Incorrect email or password.';
-            break;
-          case 'user_blocked':
-            msg = 'Your account has been blocked. Please contact support.';
-            break;
-          case 'user_not_found':
-            msg = 'No account found with this email.';
-            break;
-          case 'rate_limit_exceeded':
-            msg = 'Too many login attempts. Please try again later.';
-            break;
-          default:
-            if (e.message != null && e.message!.isNotEmpty) {
-              msg = e.message!;
-            }
-        }
-      }
+      final msg = e is ApiException ? e.message : 'Login failed. Please try again.';
       return {'success': false, 'message': msg};
     } finally {
       // _isLoading = false; // Removed
@@ -235,27 +210,7 @@ class UserProvider extends ChangeNotifier {
       }
       return result;
     } catch (e) {
-      String msg = 'Sign up failed. Please try again.';
-
-      if (e is AppwriteException) {
-        switch (e.type) {
-          case 'user_already_exists':
-            msg =
-                'An account with this email already exists. Please login instead.';
-            break;
-          case 'password_recently_used': // Rare for signup but good to have
-            msg = 'This password has been used recently.';
-            break;
-          case 'password_personal_data':
-            msg =
-                'Password should not contain personal data (like name/email).';
-            break;
-          default:
-            if (e.message != null && e.message!.isNotEmpty) {
-              msg = e.message!;
-            }
-        }
-      }
+      final msg = e is ApiException ? e.message : 'Sign up failed. Please try again.';
       return {'success': false, 'message': msg};
     } finally {
       // _isLoading = false;
@@ -345,19 +300,10 @@ class UserProvider extends ChangeNotifier {
         _primaryPaymentMethods = {};
         _customPaymentMethods = [];
       }
-      // Check if already logged out from Appwrite to avoid unnecessary calls/errors
-      if (!await _appwriteService.isLoggedIn()) {
-        // Silent return, no print
-        _isLoading = false;
-        notifyListeners();
-        return;
-      }
       await _authService.logout();
+    } finally {
       _user = null;
       _isAuthenticated = false;
-    } catch (e) {
-      // Log error but proceed with local logout if Appwrite logout fails
-    } finally {
       _isLoading = false;
       notifyListeners();
     }

@@ -1,3 +1,4 @@
+const { page, dateRange } = require('./collectionFilters');
 const LedgerTransaction = require('../models/LedgerTransaction');
 const { serializeDoc, serializeDocs } = require('../utils/serializer');
 const { generateId } = require('../utils/idGenerator');
@@ -14,16 +15,13 @@ exports.getLedgerTransactions = async (req, res) => {
       $or: [
         { creatorId: userId },
         { senderId: userId },
-        { receiverId: userId },
-        { senderName: person },
-        { receiverName: person }
+        { receiverId: userId }
       ]
     };
+    if (person) query.$and = [{ $or: [{ senderName: person }, { receiverName: person }] }];
     if (status) query.status = status;
 
-    const records = await LedgerTransaction.find(query)
-      .sort({ dateTime: -1, createdAt: -1 })
-      .lean();
+    const records = await page(LedgerTransaction, query, 'dateTime', req.query);
 
     res.json(serializeDocs(records));
   } catch (error) {
@@ -161,19 +159,20 @@ exports.deleteLedgerTransaction = async (req, res) => {
 exports.updateLedgerPerson = async (req, res) => {
   try {
     const userId = req.user._id;
-    const { oldName, newName } = req.body;
+    const { oldName, oldPhone, newName, newPhone } = req.body;
+    const byPhone = typeof oldPhone === 'string' && oldPhone && !oldPhone.startsWith('local:');
 
     if (!oldName || !newName) {
       return res.status(400).json({ message: 'oldName and newName are required' });
     }
 
     const update1 = await LedgerTransaction.updateMany(
-      { creatorId: userId, senderName: oldName },
-      { $set: { senderName: newName } }
+      { $or: [{ creatorId: userId }, { senderId: userId }, { receiverId: userId }], [byPhone ? 'senderPhone' : 'senderName']: byPhone ? oldPhone : oldName },
+      { $set: { senderName: newName, ...(newPhone !== undefined && { senderPhone: newPhone }) } }
     );
     const update2 = await LedgerTransaction.updateMany(
-      { creatorId: userId, receiverName: oldName },
-      { $set: { receiverName: newName } }
+      { $or: [{ creatorId: userId }, { senderId: userId }, { receiverId: userId }], [byPhone ? 'receiverPhone' : 'receiverName']: byPhone ? oldPhone : oldName },
+      { $set: { receiverName: newName, ...(newPhone !== undefined && { receiverPhone: newPhone }) } }
     );
 
     res.json({ message: 'Person updated successfully', modifiedCount: update1.modifiedCount + update2.modifiedCount });
@@ -190,6 +189,7 @@ exports.deleteAllLedgerTransactions = async (req, res) => {
   try {
     const userId = req.user._id;
     const result = await LedgerTransaction.deleteMany({
+      ...dateRange(req.query, 'dateTime'),
       $or: [{ creatorId: userId }, { senderId: userId }, { receiverId: userId }]
     });
 
@@ -207,10 +207,14 @@ exports.deleteLedgerPerson = async (req, res) => {
   try {
     const userId = req.user._id;
     const { name } = req.params;
+    const { phone } = req.query;
+    const byPhone = typeof phone === 'string' && phone && !phone.startsWith('local:');
 
     const result = await LedgerTransaction.deleteMany({
-      creatorId: userId,
-      $or: [{ senderName: name }, { receiverName: name }]
+      $and: [
+        { $or: [{ creatorId: userId }, { senderId: userId }, { receiverId: userId }] },
+        { $or: byPhone ? [{ senderPhone: phone }, { receiverPhone: phone }] : [{ senderName: name }, { receiverName: name }] }
+      ]
     });
 
     res.json({ message: 'Person transactions deleted', deletedCount: result.deletedCount });

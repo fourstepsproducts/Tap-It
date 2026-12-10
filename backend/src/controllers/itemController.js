@@ -11,7 +11,7 @@ const getItems = async (req, res) => {
     if (req.query.categoryId) {
       filter.categoryId = req.query.categoryId;
     }
-    const items = await Item.find(filter).sort({ order: 1, usageCount: -1 });
+    const items = await Item.find(filter).sort(req.query.quick === 'true' ? { createdAt: -1 } : { usageCount: -1 }).limit(req.query.quick === 'true' ? 100 : 0);
     return res.status(200).json(serializeList(items));
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
@@ -32,7 +32,7 @@ const createItem = async (req, res) => {
       title: title.trim(),
       amount: Number(amount) || 0,
       isExpense: isExpense !== undefined ? isExpense : true,
-      frequency: frequency || 'monthly',
+      frequency: frequency || 'daily',
       icon: icon || null,
       dueDay: dueDay !== undefined ? dueDay : null,
       reminderEnabled: !!reminderEnabled,

@@ -1,11 +1,11 @@
 import 'package:flutter/foundation.dart';
-import 'package:appwrite/appwrite.dart';
 import '../models/goal.dart';
-import '../config/appwrite_config.dart';
+import '../services/api_client.dart';
 import '../services/appwrite_service.dart';
 
 class GoalProvider extends ChangeNotifier {
   final AppwriteService _appwriteService = AppwriteService();
+  final ApiClient _api = ApiClient();
   bool _isInitialized = false;
   bool _isLoading = false;
   List<Goal> _goals = [];
@@ -47,15 +47,11 @@ class GoalProvider extends ChangeNotifier {
         return;
       }
 
-      final result = await _appwriteService.databases.listDocuments(
-        databaseId: AppwriteConfig.databaseId,
-        collectionId: AppwriteConfig.goalsCollectionId,
-        queries: [
-          Query.equal('userId', [userId]),
-        ],
-      );
-
-      _goals = result.documents.map((doc) => Goal.fromJson(doc.data)).toList();
+      final result = await _api.request('GET', '/goals');
+      final list = result is List ? result : (result['documents'] as List? ?? []);
+      _goals = list
+          .map((doc) => Goal.fromJson(Map<String, dynamic>.from(doc)))
+          .toList();
     } catch (e) {
       debugPrint('Error fetching goals: $e');
     } finally {
@@ -76,18 +72,10 @@ class GoalProvider extends ChangeNotifier {
         completedAt: isCompleted ? DateTime.now() : null,
       );
 
-      // Add to Appwrite
-      await _appwriteService.databases.createDocument(
-        databaseId: AppwriteConfig.databaseId,
-        collectionId: AppwriteConfig.goalsCollectionId,
-        documentId: ID.unique(), // Appwrite ID auto-generation
-        data: finalGoal.toJson(userId: userId),
-        permissions: [
-          Permission.read(Role.user(userId)),
-          Permission.write(Role.user(userId)),
-          Permission.update(Role.user(userId)),
-          Permission.delete(Role.user(userId)),
-        ],
+      await _api.request(
+        'POST',
+        '/goals',
+        body: finalGoal.toJson(userId: userId),
       );
 
       // Refresh list
@@ -120,12 +108,10 @@ class GoalProvider extends ChangeNotifier {
         completedAt: completedAt,
       );
 
-      // Update in Appwrite
-      await _appwriteService.databases.updateDocument(
-        databaseId: AppwriteConfig.databaseId,
-        collectionId: AppwriteConfig.goalsCollectionId,
-        documentId: updatedGoal.id,
-        data: updatedGoal.toJson(userId: userId),
+      await _api.request(
+        'PUT',
+        '/goals/${updatedGoal.id}',
+        body: updatedGoal.toJson(userId: userId),
       );
 
       // Refresh list
@@ -138,12 +124,7 @@ class GoalProvider extends ChangeNotifier {
 
   Future<void> deleteGoal(String id) async {
     try {
-      // Delete in Appwrite
-      await _appwriteService.databases.deleteDocument(
-        databaseId: AppwriteConfig.databaseId,
-        collectionId: AppwriteConfig.goalsCollectionId,
-        documentId: id,
-      );
+      await _api.request('DELETE', '/goals/$id');
 
       // Refresh list
       await fetchGoals();

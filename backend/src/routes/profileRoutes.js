@@ -10,4 +10,6 @@ router.put('/me', profileController.updateMyProfile);
 router.get('/search', profileController.searchProfiles);
 router.post('/batch', profileController.getProfilesByIds);
 
+router.get('/phone', profileController.getByPhone);
+
 module.exports = router;

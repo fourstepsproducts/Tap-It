@@ -1,3 +1,6 @@
+const Item = require('../models/Item');
+const Category = require('../models/Category');
+const { page, dateRange } = require('./collectionFilters');
 const Transaction = require('../models/Transaction');
 const { serializeDoc, serializeDocs } = require('../utils/serializer');
 const { generateId } = require('../utils/idGenerator');
@@ -29,12 +32,7 @@ exports.getTransactions = async (req, res) => {
       query.isExpense = isExpense === 'true';
     }
 
-    let cursor = Transaction.find(query).sort({ dateTime: -1, createdAt: -1 });
-    if (limit) {
-      cursor = cursor.limit(parseInt(limit, 10));
-    }
-
-    const transactions = await cursor.lean();
+    const transactions = await page(Transaction, query, 'dateTime', req.query);
     res.json(serializeDocs(transactions));
   } catch (error) {
     console.error('getTransactions error:', error);
@@ -85,6 +83,9 @@ exports.createTransaction = async (req, res) => {
     });
 
     await transaction.save();
+    for (const [model, ref] of [[Category, transaction.categoryId], [Item, transaction.itemId]]) {
+      if (ref) await model.updateOne({ _id: ref, userId }, { $inc: { usageCount: 1 } });
+    }
     res.status(201).json(serializeDoc(transaction));
   } catch (error) {
     console.error('createTransaction error:', error);
@@ -105,6 +106,9 @@ exports.deleteTransaction = async (req, res) => {
       return res.status(404).json({ message: 'Transaction not found or unauthorized' });
     }
 
+    for (const [model, ref] of [[Category, tx.categoryId], [Item, tx.itemId]]) {
+      if (ref) await model.updateOne({ _id: ref, userId, usageCount: { $gt: 0 } }, { $inc: { usageCount: -1 } });
+    }
     res.json({ message: 'Transaction deleted successfully', id });
   } catch (error) {
     console.error('deleteTransaction error:', error);
@@ -118,7 +122,10 @@ exports.deleteTransaction = async (req, res) => {
 exports.deleteAllTransactions = async (req, res) => {
   try {
     const userId = req.user._id;
-    const result = await Transaction.deleteMany({ userId });
+    const result = await Transaction.deleteMany({ userId, ...dateRange(req.query, 'dateTime') });
+    const filter = { userId, ...dateRange(req.query, 'createdAt') };
+    await Item.deleteMany(filter);
+    await Category.deleteMany(filter);
     res.json({ message: 'All transactions deleted', count: result.deletedCount });
   } catch (error) {
     console.error('deleteAllTransactions error:', error);

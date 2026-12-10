@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 
 import '../services/dutch_service.dart';
 import '../services/appwrite_service.dart';
-import 'package:appwrite/appwrite.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/widget_service.dart';
 
@@ -20,6 +19,13 @@ class DutchProvider extends ChangeNotifier {
   bool get hasMoreGroups => _hasMoreGroups;
 
   // Join Group
+  Future<String> _requireCurrentUserId() async {
+    final user = await AppwriteService().getCurrentUser();
+    final id = user?['userId'];
+    if (id is! String || id.isEmpty) throw StateError('Not signed in');
+    return id;
+  }
+
   Future<bool> joinGroup(String inviteCode) async {
     _isLoading = true;
     _error = null;
@@ -27,8 +33,7 @@ class DutchProvider extends ChangeNotifier {
 
     try {
       if (_currentUserId == null) {
-        final user = await AppwriteService().account.get();
-        _currentUserId = user.$id;
+        _currentUserId = await _requireCurrentUserId();
       }
 
       await AppwriteService().joinGroup(inviteCode, _currentUserId!);
@@ -361,9 +366,7 @@ class DutchProvider extends ChangeNotifier {
 
     try {
       // Get current user ID
-      final account = AppwriteService().account;
-      final user = await account.get();
-      _currentUserId = user.$id;
+      _currentUserId = await _requireCurrentUserId();
 
       final results = await Future.wait([
         _service.getAllExpenses(),
@@ -399,10 +402,8 @@ class DutchProvider extends ChangeNotifier {
 
       // Fetch profiles for all users in global balances
       await _fetchGlobalMemberProfiles();
-    } catch (e) {
-      if (e is! AppwriteException || e.code != 401) {
-        // ignore: empty_catches
-      }
+    } catch (_) {
+      // Keep the last loaded data when refresh fails.
     } finally {
       _isLoading = false;
       syncWidget();
@@ -546,8 +547,7 @@ class DutchProvider extends ChangeNotifier {
     try {
       // Fetch current user ID if not already set
       if (_currentUserId == null) {
-        final user = await AppwriteService().account.get();
-        _currentUserId = user.$id;
+        _currentUserId = await _requireCurrentUserId();
       }
 
       final results = await Future.wait([

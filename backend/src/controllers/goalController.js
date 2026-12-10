@@ -32,6 +32,7 @@ exports.createGoal = async (req, res) => {
       deadline,
       icon,
       isCompleted,
+      completedAt,
       $id
     } = req.body;
 
@@ -51,7 +52,8 @@ exports.createGoal = async (req, res) => {
       savedAmount: finalSaved,
       targetDate: finalDate,
       icon: icon || '🎯',
-      isCompleted: !!isCompleted
+      isCompleted: !!isCompleted,
+      completedAt: completedAt ? new Date(completedAt) : null
     });
 
     await goal.save();

@@ -3,6 +3,7 @@ const DutchExpense = require('../models/DutchExpense');
 const DutchSettlement = require('../models/DutchSettlement');
 const { serializeDoc, serializeDocs } = require('../utils/serializer');
 const { generateId } = require('../utils/idGenerator');
+const { page, dateRange } = require('./collectionFilters');
 
 // ================= Dutch Groups =================
 
@@ -12,9 +13,12 @@ const { generateId } = require('../utils/idGenerator');
 exports.getMyGroups = async (req, res) => {
   try {
     const userId = req.user._id;
-    const groups = await DutchGroup.find({
-      $or: [{ createdBy: userId }, { members: userId }]
-    }).sort({ createdAt: -1 }).lean();
+    const groups = await page(
+      DutchGroup,
+      { $or: [{ createdBy: userId }, { members: userId }] },
+      'createdAt',
+      req.query
+    );
 
     res.json(serializeDocs(groups));
   } catch (error) {
@@ -170,35 +174,40 @@ exports.deleteGroup = async (req, res) => {
 exports.deleteAllDutchData = async (req, res) => {
   try {
     const userId = req.user._id;
+    const dtFilter = dateRange(req.query, 'dateTime');
+    const createdFilter = dateRange(req.query, 'createdAt');
 
     // 1. Find all groups created by user
-    const userCreatedGroups = await DutchGroup.find({ createdBy: userId }, '_id').lean();
+    const userCreatedGroups = await DutchGroup.find({ createdBy: userId, ...createdFilter }, '_id').lean();
     const groupIds = userCreatedGroups.map(g => g._id);
 
     // 2. Delete expenses and settlements belonging to these groups
     let deletedExpenses = 0;
     let deletedSettlements = 0;
     if (groupIds.length > 0) {
-      const expRes = await DutchExpense.deleteMany({ groupId: { $in: groupIds } });
-      const setRes = await DutchSettlement.deleteMany({ groupId: { $in: groupIds } });
+      const expRes = await DutchExpense.deleteMany({ groupId: { $in: groupIds }, ...dtFilter });
+      const setRes = await DutchSettlement.deleteMany({ groupId: { $in: groupIds }, ...dtFilter });
       deletedExpenses += expRes.deletedCount;
       deletedSettlements += setRes.deletedCount;
     }
 
     // 3. Also delete user created expenses & settlements in other groups
-    const expUserRes = await DutchExpense.deleteMany({ createdBy: userId });
-    const setPayerRes = await DutchSettlement.deleteMany({ payerId: userId });
+    const expUserRes = await DutchExpense.deleteMany({ createdBy: userId, ...dtFilter });
+    const setPayerRes = await DutchSettlement.deleteMany({ payerId: userId, ...dtFilter });
+    const setReceiverRes = await DutchSettlement.deleteMany({ receiverId: userId, ...dtFilter });
     deletedExpenses += expUserRes.deletedCount;
-    deletedSettlements += setPayerRes.deletedCount;
+    deletedSettlements += setPayerRes.deletedCount + setReceiverRes.deletedCount;
 
-    // 4. Remove user from groups they joined as a member
-    await DutchGroup.updateMany(
-      { members: userId, createdBy: { $ne: userId } },
-      { $pull: { members: userId } }
-    );
+    // 4. Remove user from groups they joined as a member (only on full reset)
+    if (!Object.keys(createdFilter).length) {
+      await DutchGroup.updateMany(
+        { members: userId, createdBy: { $ne: userId } },
+        { $pull: { members: userId } }
+      );
+    }
 
     // 5. Delete user created groups
-    const groupRes = await DutchGroup.deleteMany({ createdBy: userId });
+    const groupRes = await DutchGroup.deleteMany({ createdBy: userId, ...createdFilter });
 
     res.json({
       message: 'All Dutch data for user deleted successfully',
@@ -213,6 +222,32 @@ exports.deleteAllDutchData = async (req, res) => {
 };
 
 // ================= Dutch Expenses =================
+
+// @desc    Get all expenses across user's groups
+// @route   GET /api/dutch/expenses
+// @access  Private
+exports.getAllExpenses = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const groups = await DutchGroup.find(
+      { $or: [{ createdBy: userId }, { members: userId }] },
+      '_id'
+    ).lean();
+    const groupIds = groups.map(g => g._id);
+    if (!groupIds.length) return res.json([]);
+
+    const expenses = await page(
+      DutchExpense,
+      { groupId: { $in: groupIds } },
+      'dateTime',
+      req.query
+    );
+    res.json(serializeDocs(expenses));
+  } catch (error) {
+    console.error('getAllExpenses error:', error);
+    res.status(500).json({ message: 'Error retrieving expenses', error: error.message });
+  }
+};
 
 // @desc    Get expenses for a group
 // @route   GET /api/dutch/groups/:groupId/expenses
@@ -231,9 +266,7 @@ exports.getGroupExpenses = async (req, res) => {
       return res.status(403).json({ message: 'Access denied to group expenses' });
     }
 
-    const expenses = await DutchExpense.find({ groupId })
-      .sort({ dateTime: -1, createdAt: -1 })
-      .lean();
+    const expenses = await page(DutchExpense, { groupId }, 'dateTime', req.query);
 
     res.json(serializeDocs(expenses));
   } catch (error) {
@@ -339,6 +372,32 @@ exports.updateExpenseStatus = async (req, res) => {
 
 // ================= Dutch Settlements =================
 
+// @desc    Get all settlements across user's groups
+// @route   GET /api/dutch/settlements
+// @access  Private
+exports.getAllSettlements = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const groups = await DutchGroup.find(
+      { $or: [{ createdBy: userId }, { members: userId }] },
+      '_id'
+    ).lean();
+    const groupIds = groups.map(g => g._id);
+    if (!groupIds.length) return res.json([]);
+
+    const settlements = await page(
+      DutchSettlement,
+      { groupId: { $in: groupIds } },
+      'dateTime',
+      req.query
+    );
+    res.json(serializeDocs(settlements));
+  } catch (error) {
+    console.error('getAllSettlements error:', error);
+    res.status(500).json({ message: 'Error retrieving settlements', error: error.message });
+  }
+};
+
 // @desc    Get settlements for a group
 // @route   GET /api/dutch/groups/:groupId/settlements
 // @access  Private
@@ -356,9 +415,7 @@ exports.getGroupSettlements = async (req, res) => {
       return res.status(403).json({ message: 'Access denied to group settlements' });
     }
 
-    const settlements = await DutchSettlement.find({ groupId })
-      .sort({ dateTime: -1, createdAt: -1 })
-      .lean();
+    const settlements = await page(DutchSettlement, { groupId }, 'dateTime', req.query);
 
     res.json(serializeDocs(settlements));
   } catch (error) {
@@ -382,6 +439,7 @@ exports.settleDebt = async (req, res) => {
       amount,
       method,
       status,
+      expenseId,
       dateTime,
       date,
       $id
@@ -412,6 +470,7 @@ exports.settleDebt = async (req, res) => {
       amount,
       method: method || 'cash',
       status: status || 'completed',
+      expenseId: expenseId || null,
       dateTime: dateTime ? new Date(dateTime) : (date ? new Date(date) : new Date())
     });
 

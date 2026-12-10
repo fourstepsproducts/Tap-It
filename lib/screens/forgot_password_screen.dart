@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../services/appwrite_service.dart';
-import '../services/email_service.dart';
-import '../services/otp_security_service.dart';
-import 'otp_verification_screen.dart';
+import '../services/api_client.dart';
+import 'reset_password_screen.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key});
@@ -14,7 +12,6 @@ class ForgotPasswordScreen extends StatefulWidget {
 
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final _emailController = TextEditingController();
-  final _otpSecurityService = OtpSecurityService();
   bool _isLoading = false;
   String? _errorMessage;
 
@@ -25,7 +22,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   }
 
   bool _isValidEmail(String email) {
-    return RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(email);
+    return RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email);
   }
 
   Future<void> _handleSendOTP() async {
@@ -52,50 +49,16 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       return;
     }
 
-    // Check if on cooldown
-    if (await _otpSecurityService.isEmailOnCooldown(email)) {
-      final remaining = await _otpSecurityService.getRemainingCooldown(email);
-      setState(() {
-        _errorMessage = 'Too many failed attempts. Try again in $remaining.';
-        _isLoading = false;
-      });
-      return;
-    }
-
-    // Check if user exists in the database
-    final appwriteService = AppwriteService();
-    final emailExists = await appwriteService.checkEmailExists(email);
-
-    if (!emailExists) {
-      if (mounted) {
-        setState(() {
-          _errorMessage = 'No account found with this email address.';
-          _isLoading = false;
-        });
-      }
-      return;
-    }
-
-    final emailService = EmailService();
-    final otp = emailService.generateOTP();
-    final success = await emailService.sendOTP(email, otp);
-
-    if (mounted) {
-      setState(() {
-        _isLoading = false;
-      });
-      
-      if (success) {
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (context) => OtpVerificationScreen(email: email, generatedOtp: otp),
-          ),
-        );
-      } else {
-        setState(() {
-          _errorMessage = 'Failed to send OTP. Please check your connection and try again.';
-        });
-      }
+    try {
+      await ApiClient().request('POST', '/auth/forgot-password', body: {'email': email});
+      if (!mounted) return;
+      await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => ResetPasswordScreen(email: email),
+      ));
+    } catch (e) {
+      if (mounted) setState(() => _errorMessage = e is ApiException ? e.message : 'Could not reach the server. Please try again.');
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 

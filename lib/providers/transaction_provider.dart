@@ -85,9 +85,9 @@ class TransactionProvider extends ChangeNotifier {
 
   Future<void> _initHive() async {
     if (_isHiveInitialized) return;
-    _transactionBox = await Hive.openBox<Transaction>('transactions');
-    _categoryBox = await Hive.openBox<Category>('categories');
-    _itemBox = await Hive.openBox<Item>('items');
+    _transactionBox = await Hive.openBox<Transaction>('mongo_transactions');
+    _categoryBox = await Hive.openBox<Category>('mongo_categories');
+    _itemBox = await Hive.openBox<Item>('mongo_items');
     _isHiveInitialized = true;
   }
 

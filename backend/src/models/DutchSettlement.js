@@ -10,6 +10,7 @@ const DutchSettlementSchema = new mongoose.Schema(
     dateTime: { type: Date, default: Date.now },
     method: { type: String, default: 'cash' },
     status: { type: String, default: 'completed' }, // 'pending', 'completed'
+    expenseId: { type: String, default: null },
   },
   {
     timestamps: true,

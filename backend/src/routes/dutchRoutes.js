@@ -16,12 +16,14 @@ router.get('/groups/:id', dutchController.getGroupById);
 router.put('/groups/:id', dutchController.updateGroup);
 router.delete('/groups/:id', dutchController.deleteGroup);
 
-// Expenses within group
+// Expenses
+router.get('/expenses', dutchController.getAllExpenses);
 router.get('/groups/:groupId/expenses', dutchController.getGroupExpenses);
 router.post('/groups/:groupId/expenses', dutchController.createExpense);
 router.patch('/expenses/:id/status', dutchController.updateExpenseStatus);
 
-// Settlements within group
+// Settlements
+router.get('/settlements', dutchController.getAllSettlements);
 router.get('/groups/:groupId/settlements', dutchController.getGroupSettlements);
 router.post('/groups/:groupId/settlements', dutchController.settleDebt);
 router.patch('/settlements/:id/status', dutchController.updateSettlementStatus);
