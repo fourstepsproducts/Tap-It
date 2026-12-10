@@ -1,13 +1,26 @@
 const express = require('express');
 const cors = require('cors');
 const mongoose = require('mongoose');
+const path = require('path');
 const dotenv = require('dotenv');
 
-// Load environment variables
-dotenv.config();
+// Load environment variables from backend/.env regardless of CWD
+dotenv.config({ path: path.join(__dirname, '../.env') });
 
 const connectDB = require('./config/db');
 const { profilesDir } = require('./config/storage');
+
+// Route handlers
+const authRoutes = require('./routes/authRoutes');
+const profileRoutes = require('./routes/profileRoutes');
+const categoryRoutes = require('./routes/categoryRoutes');
+const itemRoutes = require('./routes/itemRoutes');
+const transactionRoutes = require('./routes/transactionRoutes');
+const ledgerRoutes = require('./routes/ledgerRoutes');
+const investmentRoutes = require('./routes/investmentRoutes');
+const notificationRoutes = require('./routes/notificationRoutes');
+const dutchRoutes = require('./routes/dutchRoutes');
+const goalRoutes = require('./routes/goalRoutes');
 const uploadRoutes = require('./routes/uploadRoutes');
 
 const app = express();
@@ -21,6 +34,16 @@ app.use(express.urlencoded({ extended: true }));
 app.use('/uploads/profiles', express.static(profilesDir));
 
 // API Routes
+app.use('/api/auth', authRoutes);
+app.use('/api/profiles', profileRoutes);
+app.use('/api/categories', categoryRoutes);
+app.use('/api/items', itemRoutes);
+app.use('/api/transactions', transactionRoutes);
+app.use('/api/ledger', ledgerRoutes);
+app.use('/api/investments', investmentRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/dutch', dutchRoutes);
+app.use('/api/goals', goalRoutes);
 app.use('/api/upload', uploadRoutes);
 
 // Health check endpoint

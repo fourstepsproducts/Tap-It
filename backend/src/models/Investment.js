@@ -17,6 +17,6 @@ const InvestmentSchema = new mongoose.Schema(
   }
 );
 
-InvestmentSchema.index({ userId: 1 });
+
 
 module.exports = mongoose.models.Investment || mongoose.model('Investment', InvestmentSchema);

@@ -29,7 +29,11 @@ const authMiddleware = (req, res, next) => {
 
   try {
     const decoded = jwt.verify(token, secret);
-    req.user = decoded;
+    req.user = {
+      _id: decoded.id || decoded._id,
+      id: decoded.id || decoded._id,
+      email: decoded.email
+    };
     return next();
   } catch (err) {
     return res.status(401).json({
@@ -40,3 +44,5 @@ const authMiddleware = (req, res, next) => {
 };
 
 module.exports = authMiddleware;
+module.exports.protect = authMiddleware;
+module.exports.authMiddleware = authMiddleware;

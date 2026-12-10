@@ -23,8 +23,6 @@ const LedgerTransactionSchema = new mongoose.Schema(
 );
 
 // Indexes for ledger participant queries
-LedgerTransactionSchema.index({ senderId: 1 });
-LedgerTransactionSchema.index({ receiverId: 1 });
 LedgerTransactionSchema.index({ creatorId: 1 });
 LedgerTransactionSchema.index({ dateTime: -1 });
 

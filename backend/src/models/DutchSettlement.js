@@ -17,6 +17,6 @@ const DutchSettlementSchema = new mongoose.Schema(
   }
 );
 
-DutchSettlementSchema.index({ groupId: 1 });
+
 
 module.exports = mongoose.models.DutchSettlement || mongoose.model('DutchSettlement', DutchSettlementSchema);

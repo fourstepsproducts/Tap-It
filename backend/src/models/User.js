@@ -6,8 +6,9 @@ const UserSchema = new mongoose.Schema(
     name: { type: String, default: '' },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     phone: { type: String, default: '' },
+    photoUrl: { type: String, default: null },
     status: { type: Boolean, default: true },
-    password: { type: String, required: true, select: false }, // Preserves original Argon2id hash string
+    password: { type: String, required: true, select: false }, // Preserves original Argon2id or encrypted envelope
     hash: { type: String, default: 'argon2', select: false }, // Matches original Appwrite column name
     hashOptions: { type: mongoose.Schema.Types.Mixed, default: null, select: false },
     emailVerification: { type: Boolean, default: false },
@@ -35,7 +36,6 @@ const UserSchema = new mongoose.Schema(
   }
 );
 
-// Indexes
-UserSchema.index({ email: 1 });
+// Note: email already has unique: true in path definition above, avoiding duplicate index warnings.
 
 module.exports = mongoose.models.User || mongoose.model('User', UserSchema);

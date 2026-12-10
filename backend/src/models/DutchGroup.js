@@ -18,6 +18,5 @@ const DutchGroupSchema = new mongoose.Schema(
 );
 
 DutchGroupSchema.index({ members: 1 });
-DutchGroupSchema.index({ createdBy: 1 });
 
 module.exports = mongoose.models.DutchGroup || mongoose.model('DutchGroup', DutchGroupSchema);

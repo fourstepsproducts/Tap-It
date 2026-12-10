@@ -2,6 +2,8 @@ const fs = require('fs');
 const path = require('path');
 const { profilesDir } = require('../config/storage');
 const User = require('../models/User');
+const Profile = require('../models/Profile');
+const { generateId } = require('../utils/idGenerator');
 
 /**
  * Builds public full URL for an image filename.
@@ -78,12 +80,31 @@ const uploadProfilePhoto = async (req, res) => {
       oldFilename = getFilenameFromUrl(user.photoUrl);
     }
 
-    // 2. Update user profile with new photoUrl
+    // 2. Update user and profile documents with new photoUrl
     const updatedUser = await User.findByIdAndUpdate(
       userId,
       { $set: { photoUrl: newPhotoUrl } },
-      { new: true, upsert: true }
+      { returnDocument: 'after' }
     );
+
+    // Safely synchronize with Profile collection (create default profile if missing)
+    let profile = await Profile.findOne({ userId });
+    if (profile) {
+      profile.photoUrl = newPhotoUrl;
+      await profile.save();
+    } else {
+      await Profile.create({
+        _id: generateId(),
+        userId,
+        name: updatedUser ? updatedUser.name : '',
+        email: updatedUser ? updatedUser.email : '',
+        phone: updatedUser ? updatedUser.phone : '',
+        photoUrl: newPhotoUrl,
+        banks: [],
+        primaryPaymentMethods: {},
+        customPaymentMethods: []
+      });
+    }
 
     // 3. Only after DB update succeeds, delete the previous image
     if (oldFilename && oldFilename !== newFilename) {
@@ -131,9 +152,11 @@ const deleteProfilePhoto = async (req, res) => {
 
     const filename = getFilenameFromUrl(user.photoUrl);
 
-    // 1. Update DB first
+    // 1. Update DB first (both User and Profile)
     user.photoUrl = null;
     await user.save();
+
+    await Profile.updateOne({ userId }, { $set: { photoUrl: null } });
 
     // 2. Delete file from storage
     if (filename) {

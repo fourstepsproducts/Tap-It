@@ -1,0 +1,221 @@
+const LedgerTransaction = require('../models/LedgerTransaction');
+const { serializeDoc, serializeDocs } = require('../utils/serializer');
+const { generateId } = require('../utils/idGenerator');
+
+// @desc    Get user ledger transactions with optional filters
+// @route   GET /api/ledger
+// @access  Private
+exports.getLedgerTransactions = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const { status, person } = req.query;
+
+    const query = {
+      $or: [
+        { creatorId: userId },
+        { senderId: userId },
+        { receiverId: userId },
+        { senderName: person },
+        { receiverName: person }
+      ]
+    };
+    if (status) query.status = status;
+
+    const records = await LedgerTransaction.find(query)
+      .sort({ dateTime: -1, createdAt: -1 })
+      .lean();
+
+    res.json(serializeDocs(records));
+  } catch (error) {
+    console.error('getLedgerTransactions error:', error);
+    res.status(500).json({ message: 'Error retrieving ledger transactions', error: error.message });
+  }
+};
+
+// @desc    Create a ledger transaction
+// @route   POST /api/ledger
+// @access  Private
+exports.createLedgerTransaction = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const {
+      amount,
+      type, // 'lent' or 'borrowed'
+      person,
+      senderId,
+      receiverId,
+      senderName,
+      receiverName,
+      senderPhone,
+      receiverPhone,
+      description,
+      date,
+      dateTime,
+      status,
+      $id
+    } = req.body;
+
+    if (amount === undefined) {
+      return res.status(400).json({ message: 'amount is required' });
+    }
+
+    const txDate = dateTime ? new Date(dateTime) : (date ? new Date(date) : new Date());
+
+    let finalSenderId = senderId || '';
+    let finalReceiverId = receiverId || '';
+    let finalSenderName = senderName || '';
+    let finalReceiverName = receiverName || '';
+
+    if (type === 'lent') {
+      finalSenderId = userId;
+      finalReceiverName = person || receiverName || '';
+    } else if (type === 'borrowed') {
+      finalReceiverId = userId;
+      finalSenderName = person || senderName || '';
+    }
+
+    const ledgerTx = new LedgerTransaction({
+      _id: $id || generateId(),
+      creatorId: userId,
+      senderId: finalSenderId,
+      receiverId: finalReceiverId,
+      senderName: finalSenderName,
+      receiverName: finalReceiverName,
+      senderPhone: senderPhone || '',
+      receiverPhone: receiverPhone || '',
+      amount,
+      description: description || '',
+      date: date || txDate.toISOString().split('T')[0],
+      dateTime: txDate,
+      status: status || 'pending'
+    });
+
+    await ledgerTx.save();
+    res.status(201).json(serializeDoc(ledgerTx));
+  } catch (error) {
+    console.error('createLedgerTransaction error:', error);
+    res.status(500).json({ message: 'Error creating ledger transaction', error: error.message });
+  }
+};
+
+// @desc    Update ledger transaction status
+// @route   PATCH /api/ledger/:id/status
+// @access  Private
+exports.updateLedgerStatus = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const { id } = req.params;
+    const { status } = req.body;
+
+    if (!status) {
+      return res.status(400).json({ message: 'status is required' });
+    }
+
+    const tx = await LedgerTransaction.findOneAndUpdate(
+      {
+        _id: id,
+        $or: [{ creatorId: userId }, { senderId: userId }, { receiverId: userId }]
+      },
+      { $set: { status } },
+      { returnDocument: 'after' }
+    );
+
+    if (!tx) {
+      return res.status(404).json({ message: 'Ledger transaction not found or unauthorized' });
+    }
+
+    res.json(serializeDoc(tx));
+  } catch (error) {
+    console.error('updateLedgerStatus error:', error);
+    res.status(500).json({ message: 'Error updating ledger transaction status', error: error.message });
+  }
+};
+
+// @desc    Delete a ledger transaction
+// @route   DELETE /api/ledger/:id
+// @access  Private
+exports.deleteLedgerTransaction = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const { id } = req.params;
+
+    const tx = await LedgerTransaction.findOneAndDelete({
+      _id: id,
+      $or: [{ creatorId: userId }, { senderId: userId }, { receiverId: userId }]
+    });
+
+    if (!tx) {
+      return res.status(404).json({ message: 'Ledger transaction not found or unauthorized' });
+    }
+
+    res.json({ message: 'Ledger transaction deleted successfully', id });
+  } catch (error) {
+    console.error('deleteLedgerTransaction error:', error);
+    res.status(500).json({ message: 'Error deleting ledger transaction', error: error.message });
+  }
+};
+
+// @desc    Update person name across all ledger transactions
+// @route   PUT /api/ledger/person
+// @access  Private
+exports.updateLedgerPerson = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const { oldName, newName } = req.body;
+
+    if (!oldName || !newName) {
+      return res.status(400).json({ message: 'oldName and newName are required' });
+    }
+
+    const update1 = await LedgerTransaction.updateMany(
+      { creatorId: userId, senderName: oldName },
+      { $set: { senderName: newName } }
+    );
+    const update2 = await LedgerTransaction.updateMany(
+      { creatorId: userId, receiverName: oldName },
+      { $set: { receiverName: newName } }
+    );
+
+    res.json({ message: 'Person updated successfully', modifiedCount: update1.modifiedCount + update2.modifiedCount });
+  } catch (error) {
+    console.error('updateLedgerPerson error:', error);
+    res.status(500).json({ message: 'Error updating person name in ledger', error: error.message });
+  }
+};
+
+// @desc    Delete all ledger transactions for authenticated user (reset)
+// @route   DELETE /api/ledger
+// @access  Private
+exports.deleteAllLedgerTransactions = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const result = await LedgerTransaction.deleteMany({
+      $or: [{ creatorId: userId }, { senderId: userId }, { receiverId: userId }]
+    });
+
+    res.json({ message: 'All ledger transactions deleted', deletedCount: result.deletedCount });
+  } catch (error) {
+    console.error('deleteAllLedgerTransactions error:', error);
+    res.status(500).json({ message: 'Error resetting ledger transactions', error: error.message });
+  }
+};
+
+// @desc    Delete all ledger transactions for a person
+// @route   DELETE /api/ledger/person/:name
+// @access  Private
+exports.deleteLedgerPerson = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const { name } = req.params;
+
+    const result = await LedgerTransaction.deleteMany({
+      creatorId: userId,
+      $or: [{ senderName: name }, { receiverName: name }]
+    });
+
+    res.json({ message: 'Person transactions deleted', deletedCount: result.deletedCount });
+  } catch (error) {
+    console.error('deleteLedgerPerson error:', error);
+    res.status(500).json({ message: 'Error deleting person transactions', error: error.message });
+  }
+};
