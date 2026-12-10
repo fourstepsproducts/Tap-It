@@ -13,7 +13,10 @@ class ApiException implements Exception {
 }
 
 class ApiClient {
-  static const _configuredUrl = String.fromEnvironment('API_BASE_URL');
+  static const _configuredUrl = String.fromEnvironment(
+  'API_BASE_URL',
+  defaultValue: 'https://api-tapit.aitra.org/api',
+);
   static String get _tokenKey => 'tap_it_api_session:$baseUrl';
 
   static String get baseUrl {
