@@ -1,4 +1,5 @@
 {
+"dart.flutterSdkPath": "D:\\Flutter\\flutter",
   "java.import.gradle.wrapper.enabled": true,
   "java.import.gradle.version": "8.14",
   "java.import.gradle.home": null,
