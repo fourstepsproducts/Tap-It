@@ -1,3 +1,4 @@
+import '../../services/api_client.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:tapit/services/appwrite_service.dart';
@@ -20,6 +21,8 @@ class PrivacyScreen extends StatefulWidget {
 }
 
 class _PrivacyScreenState extends State<PrivacyScreen> {
+  final _owner = ApiClient.userId!;
+  String _key(String name) => ApiClient.boxName(name, _owner);
   bool _biometricsEnabled = false;
   final AppwriteService _appwriteService = AppwriteService();
   bool _isExporting = false;
@@ -34,7 +37,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
   Future<void> _loadPreferences() async {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
-      _biometricsEnabled = prefs.getBool('biometric_enabled') ?? false;
+      _biometricsEnabled = prefs.getBool(_key('biometric_enabled')) ?? prefs.getBool('biometric_enabled') ?? false;
     });
   }
 
@@ -86,7 +89,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
     // If we reached here, either we are disabling it (no auth needed usually)
     // or we successfully authenticated to enable it.
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('biometric_enabled', value);
+    await prefs.setBool(_key('biometric_enabled'), value);
     setState(() {
       _biometricsEnabled = value;
     });

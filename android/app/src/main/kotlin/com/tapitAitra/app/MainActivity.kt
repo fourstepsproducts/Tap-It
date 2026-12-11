@@ -18,10 +18,11 @@ class MainActivity: FlutterActivity() {
         
         methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
         methodChannel?.setMethodCallHandler { call, result ->
-            if (call.method == "updateWidget") {
+            if (call.method == "updateWidget" || call.method == "clearWidgets") {
                 try {
                     val prefs = applicationContext.getSharedPreferences("HomeWidgetPreferences", Context.MODE_PRIVATE)
                     val editor = prefs.edit()
+                    if (call.method == "clearWidgets") editor.clear()
                     
                     @Suppress("UNCHECKED_CAST")
                     val data = call.arguments as? Map<String, Any?>

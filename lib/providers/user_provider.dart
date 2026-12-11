@@ -1,14 +1,18 @@
+import 'dart:async';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
-// Keep for now
+import '../services/widget_service.dart';
+import '../services/notification_service.dart';
 import '../models/user_profile.dart';
 import '../services/auth_service.dart';
 import '../services/appwrite_service.dart';
 import '../services/api_client.dart';
 
 class UserProvider extends ChangeNotifier {
-  final AuthService _authService = AuthService();
-  final AppwriteService _appwriteService = AppwriteService();
+  AuthService _authService = AuthService();
+  AppwriteService _appwriteService = AppwriteService();
 
   UserProfile? _user;
   bool _isLoading =
@@ -38,7 +42,57 @@ class UserProvider extends ChangeNotifier {
   bool _isHiveInitialized = false;
 
   UserProvider() {
-    // init(); // Do not call async init in constructor without care
+    ApiClient.onUnauthorized = logout;
+  }
+
+  bool _authenticating = false;
+  Future<void> _cleanup = Future.value();
+
+  static const _deviceOwnerKey = 'tap_it_device_surface_owner';
+
+  Future<void> _prepareDevice(ApiClient session, String owner) async {
+    final prefs = await SharedPreferences.getInstance();
+    session.checkSession();
+    final key = ApiClient.boxName('device', owner);
+    if (prefs.getString(_deviceOwnerKey) == key) return;
+    await Future.wait([
+      WidgetService.clear(),
+      NotificationService().cancelAllNotifications(),
+    ]);
+    session.checkSession();
+    await prefs.setString(_deviceOwnerKey, key);
+  }
+
+  Timer? _expiryTimer;
+  Future<void> _scheduleExpiry(ApiClient session) async {
+    final expiry = await session.tokenExpiry();
+    session.checkSession();
+    _expiryTimer?.cancel();
+    if (expiry == null || !expiry.isAfter(DateTime.now())) {
+      await logout();
+      return;
+    }
+    _expiryTimer = Timer(expiry.difference(DateTime.now()), () {
+      if (session.session == generation) logout();
+    });
+  }
+
+  int get generation => ApiClient.generation;
+
+  void _endSession() {
+    _expiryTimer?.cancel();
+    ApiClient.generation++;
+    ApiClient.userId = null;
+    _authService = AuthService();
+    _appwriteService = AppwriteService();
+    _isHiveInitialized = false;
+    _isAuthenticated = false;
+    _user = null;
+    _banks = [];
+    _primaryPaymentMethods = {};
+    _customPaymentMethods = [];
+    _paymentMethodLayout = 'grid';
+    notifyListeners();
   }
 
   Future<void> init() async {
@@ -50,10 +104,21 @@ class UserProvider extends ChangeNotifier {
     await checkAuthStatus();
   }
 
-  Future<void> _initHive() async {
-    if (_isHiveInitialized) return;
-    _userBox = await Hive.openBox<UserProfile>('mongo_user_profile');
-    _settingsBox = await Hive.openBox('mongo_user_settings');
+  Future<void> _initHive(String owner) async {
+    if (_isHiveInitialized &&
+        _userBox.name == ApiClient.boxName('profile', owner)) {
+      return;
+    }
+    final session = ApiClient();
+    final profileBox = await Hive.openBox<UserProfile>(
+      ApiClient.boxName('profile', owner),
+    );
+    final settingsBox = await Hive.openBox(
+      ApiClient.boxName('settings', owner),
+    );
+    session.checkSession();
+    _userBox = profileBox;
+    _settingsBox = settingsBox;
     _isHiveInitialized = true;
 
     // Load banks and primary methods
@@ -71,154 +136,148 @@ class UserProvider extends ChangeNotifier {
   }
 
   Future<void> checkAuthStatus({bool forceCheck = false}) async {
+    final attempt = generation;
     _isLoading = true;
     Future.microtask(() => notifyListeners());
 
     try {
-      await _initHive();
-
-      // 1. Load from Cache
-      if (_userBox.isNotEmpty) {
-        _user = _userBox.get('current_user');
-        if (_user != null) {
-          _isAuthenticated = true;
-          // Schedule for next frame to avoid build-time errors
-          Future.microtask(() => notifyListeners());
-        }
+      final session = ApiClient();
+      final userData = await _appwriteService.getCurrentUser(
+        propagateFailure: true,
+      );
+      session.checkSession();
+      if (userData == null) return;
+      final owner = userData['userId'] as String;
+      if (owner.isEmpty ||
+          (ApiClient.userId != null && ApiClient.userId != owner)) {
+        await logout();
+        return;
       }
-
-      // 2. Check Real Auth
-      final isLoggedIn = await _authService.isLoggedIn(forceCheck: forceCheck);
-
-      if (isLoggedIn) {
-        final userData = await _authService.getCurrentUser();
-        if (userData != null) {
-          final newUser = UserProfile(
-            userId: userData['userId'],
-            name: userData['name'],
-            email: userData['email'],
-            phone: userData['phone'],
-            photoUrl: userData['photoUrl'] ?? '',
-            joinDate: DateTime.parse(userData['joinDate']),
-          );
-          _user = newUser;
-          // Sync Banks & Primary Methods from Cloud to Local
-          if (userData['banks'] != null) {
-            _banks = List<String>.from(userData['banks']);
-            await _settingsBox.put('banks', _banks);
-          }
-          if (userData['primaryPaymentMethods'] != null) {
-            _primaryPaymentMethods = Map<String, String>.from(
-              userData['primaryPaymentMethods'],
-            );
-            await _settingsBox.put(
-              'primary_payment_methods',
-              _primaryPaymentMethods,
-            );
-          }
-          if (userData['customPaymentMethods'] != null) {
-            _customPaymentMethods = List<String>.from(
-              userData['customPaymentMethods'],
-            );
-            await _settingsBox.put(
-              'custom_payment_methods',
-              _customPaymentMethods,
-            );
-          }
-
-          _user = newUser;
-          _isAuthenticated = true;
-
-          // Update Cache
-          await _userBox.put('current_user', newUser);
-        } else {
-          _isAuthenticated = false;
-          // If server says no user, maybe clear cache?
-          // Yes, consistent state.
-          // But if offline, this block might throw/not happen.
-          // _user = null; // Do NOT clear if just offline error.
-        }
-      } else {
-        // Explicitly NOT logged in (e.g. session expired or never logged in)
-        _isAuthenticated = false;
-        _user = null;
-        await _userBox.clear();
+      await _prepareDevice(session, owner);
+      session.checkSession();
+      await _initHive(owner);
+      session.checkSession();
+      final profile = UserProfile(
+        userId: owner,
+        name: userData['name'],
+        email: userData['email'],
+        phone: userData['phone'],
+        photoUrl: userData['photoUrl'] ?? '',
+        joinDate: DateTime.parse(userData['joinDate']),
+      );
+      _banks = List<String>.from(userData['banks']);
+      _primaryPaymentMethods = Map<String, String>.from(
+        userData['primaryPaymentMethods'],
+      );
+      _customPaymentMethods = List<String>.from(
+        userData['customPaymentMethods'],
+      );
+      await Future.wait([
+        _settingsBox.putAll({
+          'banks': _banks,
+          'primary_payment_methods': _primaryPaymentMethods,
+          'custom_payment_methods': _customPaymentMethods,
+        }),
+        _userBox.put('current_user', profile),
+        session.rememberVerifiedOwner(owner),
+      ]);
+      session.checkSession();
+      ApiClient.userId = owner;
+      _user = profile;
+      _isAuthenticated = true;
+      await _scheduleExpiry(session);
+    } catch (error) {
+      if (attempt != generation) {
+        await _cleanup;
+        return;
       }
-    } catch (e) {
-      if (e is ApiException && e.code == 401) {
-        // Definitely not logged in
-        _isAuthenticated = false;
-        _user = null;
-        if (_isHiveInitialized) await _userBox.clear();
-      } else {
-        // On other errors (offline), trust cache.
-        if (_user != null) {
-          _isAuthenticated = true;
-        } else {
-          _isAuthenticated = false;
+      if (error is http.ClientException || error is TimeoutException) {
+        final owner = await ApiClient().offlineOwner();
+        if (owner != null && attempt == generation) {
+          await _prepareDevice(ApiClient(), owner);
+          if (attempt != generation) return;
+          await _initHive(owner);
+          if (attempt != generation) return;
+          final cached = _userBox.get('current_user');
+          if (cached?.userId == owner) {
+            ApiClient.userId = owner;
+            _user = cached;
+            _isAuthenticated = true;
+            await _scheduleExpiry(ApiClient());
+          }
+        } else if (attempt == generation) {
+          await logout();
         }
+      } else if (error is ApiException &&
+          (error.code == 401 || error.code == 404)) {
+        await logout();
       }
     } finally {
-      _isLoading = false;
-      _isInitialCheckDone = true;
-      Future.microtask(() => notifyListeners());
+      if (attempt == generation) {
+        _isLoading = false;
+        _isInitialCheckDone = true;
+        Future.microtask(() => notifyListeners());
+      }
     }
   }
 
-  Future<Map<String, dynamic>> login(String email, String password) async {
-    // _isLoading = true; // Removed to prevent global rebuild
-    // Future.microtask(() => notifyListeners());
-
-    try {
-      final result = await _authService.login(email: email, password: password);
-
-      if (result['success']) {
-        // Essential delay for Web session propagation
-        await Future.delayed(const Duration(milliseconds: 200));
-        await checkAuthStatus(forceCheck: true);
-      }
-      return result;
-    } catch (e) {
-      final msg = e is ApiException ? e.message : 'Login failed. Please try again.';
-      return {'success': false, 'message': msg};
-    } finally {
-      // _isLoading = false; // Removed
-      // Future.microtask(() => notifyListeners());
-    }
-  }
+  Future<Map<String, dynamic>> login(String email, String password) =>
+      _authenticate(
+        (service) => service.login(email: email, password: password),
+      );
 
   Future<Map<String, dynamic>> signUp({
     required String name,
     required String email,
     required String password,
     required String phone,
-  }) async {
-    // _isLoading = true;
-    // Future.microtask(() => notifyListeners());
+  }) => _authenticate(
+    (service) => service.signUp(
+      name: name,
+      email: email,
+      password: password,
+      phone: phone,
+    ),
+  );
 
+  Future<Map<String, dynamic>> _authenticate(
+    Future<Map<String, dynamic>> Function(AuthService) authenticate,
+  ) async {
+    if (_authenticating || isAuthenticated) {
+      return {'success': false, 'message': 'Account change in progress.'};
+    }
+    _authenticating = true;
     try {
-      final result = await _authService.signUp(
-        name: name,
-        email: email,
-        password: password,
-        phone: phone,
-      );
-      if (result['success']) {
-        // Essential delay for Web session propagation
-        await Future.delayed(const Duration(milliseconds: 200));
+      final previous = generation;
+      await _cleanup;
+      if (generation != previous) throw StateError('Session changed');
+      final attempt = ++ApiClient.generation;
+      _authService = AuthService();
+      _appwriteService = AppwriteService();
+      final result = await authenticate(_authService);
+      if (generation != attempt) throw StateError('Session changed');
+      if (result['success'] == true) {
         await checkAuthStatus(forceCheck: true);
+        if (!_isAuthenticated) {
+          return {'success': false, 'message': 'Session validation failed.'};
+        }
       }
       return result;
     } catch (e) {
-      final msg = e is ApiException ? e.message : 'Sign up failed. Please try again.';
-      return {'success': false, 'message': msg};
+      return {
+        'success': false,
+        'message': e is ApiException
+            ? e.message
+            : 'Authentication failed. Please try again.',
+      };
     } finally {
-      // _isLoading = false;
-      // Future.microtask(() => notifyListeners());
+      _authenticating = false;
     }
   }
 
   Future<void> updateProfile(UserProfile updatedProfile) async {
+    if (updatedProfile.userId != ApiClient.userId || !isAuthenticated) return;
+    final session = ApiClient();
     _isLoading = true;
     notifyListeners();
     try {
@@ -230,6 +289,7 @@ class UserProvider extends ChangeNotifier {
         photoUrl: updatedProfile.photoUrl,
       );
 
+      session.checkSession();
       _user = updatedProfile;
       if (_isHiveInitialized) {
         await _userBox.put('current_user', updatedProfile);
@@ -244,6 +304,7 @@ class UserProvider extends ChangeNotifier {
 
   Future<String?> uploadProfilePhoto(String filePath) async {
     if (_user == null) return null;
+    final session = ApiClient();
     _isLoading = true;
     notifyListeners();
     try {
@@ -251,6 +312,7 @@ class UserProvider extends ChangeNotifier {
         _user!.userId,
         filePath,
       );
+      session.checkSession();
       if (url != null) {
         // Update profile with the new photourl
         final updatedProfile = UserProfile(
@@ -290,40 +352,38 @@ class UserProvider extends ChangeNotifier {
   }
 
   Future<void> logout() async {
-    _isLoading = true;
-    Future.microtask(() => notifyListeners()); // Wrap notifyListeners
-    try {
-      if (_isHiveInitialized) {
-        await _userBox.clear();
-        await _settingsBox.clear();
-        _banks = [];
-        _primaryPaymentMethods = {};
-        _customPaymentMethods = [];
-      }
-      await _authService.logout();
-    } finally {
-      _user = null;
-      _isAuthenticated = false;
-      _isLoading = false;
-      notifyListeners();
-    }
+    _isInitialCheckDone = true;
+    _isLoading = false;
+    _endSession();
+    _cleanup = Future.wait<void>([
+      ApiClient().clearCredentials(),
+      WidgetService.clear(),
+      NotificationService().cancelAllNotifications(),
+    ]).then((_) {});
+    await _cleanup;
   }
 
   // --- Bank Management Methods ---
 
   Future<void> addBank(String bankName) async {
+    final session = ApiClient();
+    if (!isAuthenticated) return;
     if (!_banks.contains(bankName)) {
       _banks.add(bankName);
       await _settingsBox.put('banks', _banks);
+      session.checkSession();
       notifyListeners();
       await _syncPreferences();
     }
   }
 
   Future<void> removeBank(String bankName) async {
+    final session = ApiClient();
+    if (!isAuthenticated) return;
     if (_banks.contains(bankName)) {
       _banks.remove(bankName);
       await _settingsBox.put('banks', _banks);
+      session.checkSession();
 
       // Also remove from primary methods if selected
       final keysToRemove = _primaryPaymentMethods.entries
@@ -340,6 +400,7 @@ class UserProvider extends ChangeNotifier {
           'primary_payment_methods',
           _primaryPaymentMethods,
         );
+        session.checkSession();
       }
       notifyListeners();
       await _syncPreferences();
@@ -347,29 +408,38 @@ class UserProvider extends ChangeNotifier {
   }
 
   Future<void> setPrimaryPaymentMethod(String method, String? bankName) async {
+    final session = ApiClient();
+    if (!isAuthenticated) return;
     if (bankName == null) {
       _primaryPaymentMethods.remove(method);
     } else {
       _primaryPaymentMethods[method] = bankName;
     }
     await _settingsBox.put('primary_payment_methods', _primaryPaymentMethods);
+    session.checkSession();
     notifyListeners();
     await _syncPreferences();
   }
 
   Future<void> addCustomPaymentMethod(String methodName) async {
+    final session = ApiClient();
+    if (!isAuthenticated) return;
     if (!_customPaymentMethods.contains(methodName)) {
       _customPaymentMethods.add(methodName);
       await _settingsBox.put('custom_payment_methods', _customPaymentMethods);
+      session.checkSession();
       notifyListeners();
       await _syncPreferences();
     }
   }
 
   Future<void> removeCustomPaymentMethod(String methodName) async {
+    final session = ApiClient();
+    if (!isAuthenticated) return;
     if (_customPaymentMethods.contains(methodName)) {
       _customPaymentMethods.remove(methodName);
       await _settingsBox.put('custom_payment_methods', _customPaymentMethods);
+      session.checkSession();
 
       // Also remove from primary methods if selected
       final keysToRemove = _primaryPaymentMethods.entries
@@ -394,6 +464,7 @@ class UserProvider extends ChangeNotifier {
           'primary_payment_methods',
           _primaryPaymentMethods,
         );
+        session.checkSession();
       }
 
       notifyListeners();
@@ -409,13 +480,18 @@ class UserProvider extends ChangeNotifier {
   }
 
   Future<void> togglePaymentMethod(String method, bool enabled) async {
+    final session = ApiClient();
+    if (!isAuthenticated) return;
     _primaryPaymentMethods['${method}_enabled'] = enabled.toString();
     await _settingsBox.put('primary_payment_methods', _primaryPaymentMethods);
+    session.checkSession();
     notifyListeners();
     await _syncPreferences();
   }
 
   Future<void> renameCustomPaymentMethod(String oldName, String newName) async {
+    final session = ApiClient();
+    if (!isAuthenticated) return;
     if (oldName == newName) return;
     if (_customPaymentMethods.contains(newName)) {
       throw 'Method name already exists';
@@ -425,6 +501,7 @@ class UserProvider extends ChangeNotifier {
     if (index != -1) {
       _customPaymentMethods[index] = newName;
       await _settingsBox.put('custom_payment_methods', _customPaymentMethods);
+      session.checkSession();
 
       // Update primary methods key if it exists
       if (_primaryPaymentMethods.containsKey(oldName)) {
@@ -435,6 +512,7 @@ class UserProvider extends ChangeNotifier {
           'primary_payment_methods',
           _primaryPaymentMethods,
         );
+        session.checkSession();
       }
 
       notifyListeners();
@@ -454,9 +532,12 @@ class UserProvider extends ChangeNotifier {
   }
 
   Future<void> setPaymentMethodLayout(String layout) async {
+    final session = ApiClient();
+    if (!isAuthenticated) return;
     _paymentMethodLayout = layout;
     if (_isHiveInitialized) {
       await _settingsBox.put('payment_method_layout', layout);
+      session.checkSession();
     }
     notifyListeners();
   }

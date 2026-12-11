@@ -1,9 +1,10 @@
 import 'dart:convert';
+import 'api_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/transaction.dart';
 
 class StorageService {
-  static const String _transactionsKey = 'transactions';
+  final _transactionsKey = ApiClient.boxName('transactions', ApiClient.userId!);
 
   Future<void> saveTransactions(List<Transaction> transactions) async {
     final prefs = await SharedPreferences.getInstance();

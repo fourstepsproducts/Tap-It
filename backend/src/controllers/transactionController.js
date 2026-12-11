@@ -3,7 +3,12 @@ const Category = require('../models/Category');
 const { page, dateRange } = require('./collectionFilters');
 const Transaction = require('../models/Transaction');
 const { serializeDoc, serializeDocs } = require('../utils/serializer');
-const { generateId } = require('../utils/idGenerator');
+const {
+  resolveClientId,
+  checkExistingOwnership,
+  saveIdempotent,
+  generateId,
+} = require('../utils/idempotency');
 
 // @desc    Get user transactions with optional filters (month, year, limit)
 // @route   GET /api/transactions
@@ -57,8 +62,7 @@ exports.createTransaction = async (req, res) => {
       ledgerId,
       paymentMethod,
       dateTime,
-      date,
-      $id
+      date
     } = req.body;
 
     const txTitle = title || name || 'Transaction';
@@ -66,11 +70,20 @@ exports.createTransaction = async (req, res) => {
       return res.status(400).json({ message: 'amount is required' });
     }
 
+    const clientId = resolveClientId(req);
+    const preCheck = await checkExistingOwnership(Transaction, clientId, userId);
+    if (preCheck.status === 'conflict') {
+      return res.status(409).json({ message: 'Transaction identifier conflict' });
+    }
+    if (preCheck.status === 'replay') {
+      return res.status(200).json(serializeDoc(preCheck.doc));
+    }
+
     const txIsExpense = isExpense !== undefined ? isExpense : (type !== 'income');
     const txDate = dateTime ? new Date(dateTime) : (date ? new Date(date) : new Date());
 
     const transaction = new Transaction({
-      _id: $id || generateId(),
+      _id: clientId || generateId(),
       userId,
       title: txTitle,
       amount,
@@ -82,7 +95,14 @@ exports.createTransaction = async (req, res) => {
       paymentMethod: paymentMethod || null
     });
 
-    await transaction.save();
+    const saveResult = await saveIdempotent(Transaction, transaction, userId);
+    if (saveResult.conflict) {
+      return res.status(409).json({ message: 'Transaction identifier conflict' });
+    }
+    if (saveResult.replay) {
+      return res.status(200).json(serializeDoc(saveResult.doc));
+    }
+
     for (const [model, ref] of [[Category, transaction.categoryId], [Item, transaction.itemId]]) {
       if (ref) await model.updateOne({ _id: ref, userId }, { $inc: { usageCount: 1 } });
     }

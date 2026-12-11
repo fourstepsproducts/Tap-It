@@ -17,7 +17,7 @@ class DutchService {
     Map<String, String>? query,
   }) async {
     final result = await _api.request('GET', path, query: query);
-    final rawList = result is List ? result : (result['documents'] as List);
+    final rawList = result == null ? const [] : result is List ? result : (result['documents'] as List);
     return rawList.map((d) => Map<String, dynamic>.from(d)).toList();
   }
 
@@ -161,7 +161,7 @@ class DutchService {
           'receiverId': receiverId,
           'amount': amount,
           'status': 'pending',
-          if (expenseId != null) 'expenseId': expenseId,
+          'expenseId': ?expenseId,
         },
       );
       return true;

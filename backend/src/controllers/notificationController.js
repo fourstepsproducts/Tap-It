@@ -43,7 +43,19 @@ exports.createNotification = async (req, res) => {
       $id
     } = req.body;
 
-    const targetUserId = userId || req.user._id;
+    const targetUserId = userId || req.user.id;
+    if (typeof targetUserId !== 'string') return res.status(400).json({ message: 'Invalid notification recipient' });
+    if (targetUserId !== req.user.id) {
+      const payer = req.user.id;
+      const allowed = type === 'settlement' && typeof settlementId === 'string'
+        ? await require('../models/DutchSettlement').exists({ _id: settlementId, payerId: payer, receiverId: targetUserId })
+        : type === 'nudge' && typeof targetUserId === 'string' && await require('../models/LedgerTransaction').exists({
+          $or: [{ senderId: payer, receiverId: targetUserId }, { senderId: targetUserId, receiverId: payer }]
+        });
+      if (!allowed) {
+        return res.status(403).json({ message: 'Unauthorized notification recipient' });
+      }
+    }
 
     if (!title || !message) {
       return res.status(400).json({ message: 'title and message are required' });

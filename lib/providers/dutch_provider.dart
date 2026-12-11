@@ -1,12 +1,14 @@
+import 'account_notifier.dart';
 import 'dart:convert';
-import 'package:flutter/material.dart';
 
 import '../services/dutch_service.dart';
 import '../services/appwrite_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/widget_service.dart';
 
-class DutchProvider extends ChangeNotifier {
+class DutchProvider extends AccountNotifier {
+  final _appwriteService = AppwriteService();
+
   final DutchService _service = DutchService();
 
   List<Map<String, dynamic>> _groups = [];
@@ -20,7 +22,7 @@ class DutchProvider extends ChangeNotifier {
 
   // Join Group
   Future<String> _requireCurrentUserId() async {
-    final user = await AppwriteService().getCurrentUser();
+    final user = await _appwriteService.getCurrentUser();
     final id = user?['userId'];
     if (id is! String || id.isEmpty) throw StateError('Not signed in');
     return id;
@@ -32,11 +34,9 @@ class DutchProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      if (_currentUserId == null) {
-        _currentUserId = await _requireCurrentUserId();
-      }
+      _currentUserId ??= await _requireCurrentUserId();
 
-      await AppwriteService().joinGroup(inviteCode, _currentUserId!);
+      await _appwriteService.joinGroup(inviteCode, _currentUserId!);
       await fetchGroups(); // Refresh list to show new group
       return true;
     } catch (e) {
@@ -55,7 +55,7 @@ class DutchProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      await AppwriteService().updateGroup(
+      await _appwriteService.updateGroup(
         groupId: groupId,
         name: name,
         type: type,
@@ -85,7 +85,7 @@ class DutchProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      await AppwriteService().deleteGroup(groupId);
+      await _appwriteService.deleteGroup(groupId);
 
       // Update local list
       _groups.removeWhere((g) => g['id'] == groupId);
@@ -282,6 +282,7 @@ class DutchProvider extends ChangeNotifier {
         };
       }).toList();
 
+      session.checkSession();
       await WidgetService.updateSplitWidgetData(
         yourShare: yourShare,
         groupCount: _groups.length,
@@ -428,7 +429,7 @@ class DutchProvider extends ChangeNotifier {
       final Set<String> userIds = _globalBalances.keys.toSet();
 
       if (userIds.isNotEmpty) {
-        _globalMemberProfiles = await AppwriteService().getProfilesByIds(
+        _globalMemberProfiles = await _appwriteService.getProfilesByIds(
           userIds.toList(),
         );
       } else {
@@ -546,9 +547,7 @@ class DutchProvider extends ChangeNotifier {
 
     try {
       // Fetch current user ID if not already set
-      if (_currentUserId == null) {
-        _currentUserId = await _requireCurrentUserId();
-      }
+      _currentUserId ??= await _requireCurrentUserId();
 
       final results = await Future.wait([
         _service.getGroupExpenses(groupId),
@@ -592,7 +591,7 @@ class DutchProvider extends ChangeNotifier {
           group['members'] ?? [],
         );
         if (memberIds.isNotEmpty) {
-          _currentGroupMemberProfiles = await AppwriteService()
+          _currentGroupMemberProfiles = await _appwriteService
               .getProfilesByIds(memberIds);
         }
       }
@@ -967,7 +966,7 @@ class DutchProvider extends ChangeNotifier {
           final realSettlementId = confirmedSettlement['id'];
 
           // Notify the Receiver
-          await AppwriteService().createNotification(
+          await _appwriteService.createNotification(
             receiverId: receiverId,
             title: 'Payment Received',
             message:
@@ -979,7 +978,7 @@ class DutchProvider extends ChangeNotifier {
           // Notify the Payer (Immediate confirmation)
           // Commented out to prevent duplicate notifications if backend sends one
           /*
-          await AppwriteService().createNotification(
+          await _appwriteService.createNotification(
             receiverId: payerId,
             title: 'Payment Sent',
             message: 'You sent â‚¹${amount.toStringAsFixed(2)} to $receiverName.',

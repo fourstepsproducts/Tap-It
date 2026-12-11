@@ -1,4 +1,5 @@
-import 'package:flutter/foundation.dart' hide Category;
+import 'account_notifier.dart';
+import '../services/api_client.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/transaction.dart';
@@ -7,8 +8,11 @@ import '../models/item.dart';
 import '../services/appwrite_service.dart';
 import '../services/sound_service.dart';
 import '../services/widget_service.dart';
+import '../utils/id_generator.dart';
 
-class TransactionProvider extends ChangeNotifier {
+class TransactionProvider extends AccountNotifier {
+  final String _owner = ApiClient.userId!;
+
   final AppwriteService _appwriteService = AppwriteService();
 
   List<Transaction> _transactions = [];
@@ -31,11 +35,28 @@ class TransactionProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
 
   late Box<Transaction> _transactionBox;
+  late Box<String> _pendingBox;
   late Box<Category> _categoryBox;
   late Box<Item> _itemBox; // For quick items specifically or all items?
   // Storing 'quick items' in a separate box might be cleaner, e.g., 'items_box'.
 
   bool _isHiveInitialized = false;
+  Future<void>? _syncInFlight;
+
+  bool _isPendingId(String id) =>
+      _pendingBox.containsKey(id) || id.startsWith('temp_');
+
+  bool isPendingTransaction(String id) =>
+      _isHiveInitialized && _isPendingId(id);
+
+  Set<String> get pendingTransactionIds => _isHiveInitialized
+      ? {
+          ..._pendingBox.keys.cast<String>(),
+          ..._transactionBox.values
+              .where((t) => t.id.startsWith('temp_'))
+              .map((t) => t.id),
+        }
+      : const {};
 
   String? pendingSubTab;
 
@@ -59,6 +80,7 @@ class TransactionProvider extends ChangeNotifier {
         final prefs = await SharedPreferences.getInstance();
         symbol = prefs.getString('currency_symbol') ?? 'â‚¹';
       }
+      session.checkSession();
       await WidgetService.updateWidgetData(
         balance: totalBalance,
         income: totalIncome,
@@ -85,10 +107,97 @@ class TransactionProvider extends ChangeNotifier {
 
   Future<void> _initHive() async {
     if (_isHiveInitialized) return;
-    _transactionBox = await Hive.openBox<Transaction>('mongo_transactions');
-    _categoryBox = await Hive.openBox<Category>('mongo_categories');
-    _itemBox = await Hive.openBox<Item>('mongo_items');
+    _transactionBox = await Hive.openBox<Transaction>(
+      ApiClient.boxName('transactions', _owner),
+    );
+    _pendingBox = await Hive.openBox<String>(
+      ApiClient.boxName('pending_transactions', _owner),
+    );
+    _categoryBox = await Hive.openBox<Category>(
+      ApiClient.boxName('categories', _owner),
+    );
+    _itemBox = await Hive.openBox<Item>(ApiClient.boxName('items', _owner));
     _isHiveInitialized = true;
+  }
+
+  void _reconcileTransactionInMemory(String localId, Transaction realTx) {
+    final localIndex = _transactions.indexWhere((t) => t.id == localId);
+    final realIndex = _transactions.indexWhere((t) => t.id == realTx.id);
+
+    if (localIndex != -1) {
+      if (realIndex != -1 && realIndex != localIndex) {
+        _transactions[realIndex] = realTx;
+        _transactions.removeAt(localIndex);
+      } else {
+        _transactions[localIndex] = realTx;
+      }
+    } else if (realIndex != -1) {
+      _transactions[realIndex] = realTx;
+    } else {
+      _transactions.add(realTx);
+    }
+    _transactions.sort((a, b) => b.dateTime.compareTo(a.dateTime));
+  }
+
+  /// Attempts to synchronize all locally pending transactions to the server.
+  Future<void> syncPendingTransactions() {
+    if (_syncInFlight != null) return _syncInFlight!;
+    late final Future<void> future;
+    future = _performSyncPendingTransactions().whenComplete(() {
+      if (identical(_syncInFlight, future)) {
+        _syncInFlight = null;
+      }
+    });
+    _syncInFlight = future;
+    return future;
+  }
+
+  Future<void> _performSyncPendingTransactions() async {
+    await _initHive();
+    session.checkSession();
+
+    // Clean up orphaned pending markers whose transactions no longer exist locally
+    final orphanKeys = _pendingBox.keys
+        .where((key) => !_transactionBox.containsKey(key))
+        .toList();
+    if (orphanKeys.isNotEmpty) {
+      await _pendingBox.deleteAll(orphanKeys);
+    }
+
+    final pending =
+        _transactionBox.values.where((tx) => _isPendingId(tx.id)).toList()
+          ..sort((a, b) => a.dateTime.compareTo(b.dateTime));
+
+    if (pending.isEmpty) return;
+
+    var anySynced = false;
+    for (final pendingTx in pending) {
+      session.checkSession();
+      final result = await _appwriteService.createTransaction(
+        pendingTx.toJson(),
+      );
+      session.checkSession();
+      if (result != null) {
+        final realTx = Transaction.fromJson(result);
+        _reconcileTransactionInMemory(pendingTx.id, realTx);
+        await _transactionBox.put(realTx.id, realTx);
+        if (realTx.id != pendingTx.id) {
+          await _transactionBox.delete(pendingTx.id);
+        }
+        await _pendingBox.delete(pendingTx.id);
+        if (realTx.id != pendingTx.id) {
+          await _pendingBox.delete(realTx.id);
+        }
+        anySynced = true;
+      }
+    }
+
+    if (anySynced) {
+      _loadQuickItems();
+      await _loadCategories();
+      syncWidget();
+      notifyListeners();
+    }
   }
 
   Future<void> fetchData() async {
@@ -108,62 +217,48 @@ class TransactionProvider extends ChangeNotifier {
 
       notifyListeners(); // Show cached data (potentially empty on fresh install)
 
-      // 2. Ensure we have a user before network fetch
-      final user = await _appwriteService.getCurrentUser();
-      if (user == null) {
-        _isLoading = false;
-        notifyListeners();
-        return;
-      }
+      await syncPendingTransactions();
+      session.checkSession();
 
-      // 3. Fetch from Network
-      // Transactions
-      final transactionData = await _appwriteService.getTransactions();
+      final transactionData = await _appwriteService.getAllTransactions();
+      session.checkSession();
 
       final networkTransactions = transactionData
           .map((data) => Transaction.fromJson(data))
           .toList();
 
-      if (networkTransactions.isNotEmpty) {
-        // Merge: Keep network transactions, BUT also keep any local "temp" ones that aren't synced yet
-        final tempTransactions = _transactions.where((tx) {
-          final id = tx.id;
-          return id.startsWith('temp_') || RegExp(r'^\d+$').hasMatch(id);
-        }).toList();
-
-        // Avoid duplicates
-        _transactions = networkTransactions;
-        for (var temp in tempTransactions) {
-          // Robust check: match if title, amount and time (within 60s) are same
-          final alreadyInNetwork = networkTransactions.any(
-            (t) =>
-                t.title == temp.title &&
-                (t.amount - temp.amount).abs() < 0.01 &&
-                t.dateTime.difference(temp.dateTime).inSeconds.abs() < 60,
-          );
-
-          if (!alreadyInNetwork) {
-            _transactions.insert(0, temp);
+      {
+        final serverIds = networkTransactions.map((tx) => tx.id).toSet();
+        for (final id in serverIds) {
+          if (_pendingBox.containsKey(id)) {
+            await _pendingBox.delete(id);
           }
         }
 
+        // Merge: Keep network transactions, BUT also keep any local pending ones that aren't confirmed yet
+        final pendingTransactions = _transactionBox.values
+            .where((tx) => _isPendingId(tx.id) && !serverIds.contains(tx.id))
+            .toList();
+
+        _transactions = [...networkTransactions, ...pendingTransactions];
         _transactions.sort((a, b) => b.dateTime.compareTo(a.dateTime));
 
-        // CRITICAL: Update pagination state
-        if (networkTransactions.isNotEmpty) {
-          _lastId = networkTransactions.last.id;
-          _hasMore = networkTransactions.length >= 25;
-        }
-
-        // Update Cache
-        await _transactionBox.clear();
-        await _transactionBox.putAll({for (var t in _transactions) t.id: t});
-      } else {
-        _hasMore = false;
-        if (_transactions.isEmpty) {
-          _transactions = [];
-        }
+        // Update Cache without removing pending transactions
+        final removed = _transactionBox.keys
+            .where(
+              (key) =>
+                  !serverIds.contains(key) && !_isPendingId(key.toString()),
+            )
+            .toList();
+        session.checkSession();
+        await _transactionBox.putAll({
+          for (var t in networkTransactions) t.id: t,
+        });
+        session.checkSession();
+        await _transactionBox.deleteAll(removed);
       }
+      _hasMore = false;
+      _lastId = networkTransactions.lastOrNull?.id;
 
       // Categories
       await _loadCategories();
@@ -189,11 +284,15 @@ class TransactionProvider extends ChangeNotifier {
 
       _categories = networkCategories;
       // Update Cache
+      session.checkSession();
       await _categoryBox.clear();
       if (_categories.isNotEmpty) {
+        session.checkSession();
         await _categoryBox.putAll({for (var c in _categories) c.id: c});
       }
-    } catch (e) { /* ignored */ }
+    } catch (e) {
+      /* ignored */
+    }
   }
 
   Future<void> _loadQuickItems() async {
@@ -229,8 +328,10 @@ class TransactionProvider extends ChangeNotifier {
       _quickItems.sort((a, b) => a.order.compareTo(b.order));
 
       // Update Cache
+      session.checkSession();
       await _itemBox.clear();
       if (_quickItems.isNotEmpty) {
+        session.checkSession();
         await _itemBox.putAll({for (var i in _quickItems) i.id: i});
       }
       syncWidget();
@@ -290,6 +391,7 @@ class TransactionProvider extends ChangeNotifier {
 
       // Update local cache
       if (_isHiveInitialized) {
+        session.checkSession();
         await _itemBox.put(updatedItem.id, updatedItem);
       }
     }
@@ -320,9 +422,11 @@ class TransactionProvider extends ChangeNotifier {
     SoundService().play(isExpense ? 'expense.mp3' : 'income.mp3');
 
     // Optimistic Update
-    final tempId = 'temp_${DateTime.now().millisecondsSinceEpoch}';
+    await _initHive();
+    session.checkSession();
+    final clientId = generateClientId();
     final newTransaction = Transaction(
-      id: tempId,
+      id: clientId,
       title: title,
       amount: amount,
       isExpense: isExpense,
@@ -335,41 +439,32 @@ class TransactionProvider extends ChangeNotifier {
     _transactions.insert(0, newTransaction);
     notifyListeners();
 
-    // Cache immediately (so it survives restart if offline)
-    // We use tempId, need to cleanup later
+    // Cache immediately and mark as pending so it survives restarts,
+    // account switches, and lost responses until confirmed by the server.
     if (_isHiveInitialized) {
-      await _transactionBox.put(tempId, newTransaction);
+      session.checkSession();
+      await _transactionBox.put(clientId, newTransaction);
+      await _pendingBox.put(clientId, clientId);
     }
 
     try {
       // API Call
       final txJson = newTransaction.toJson();
-      debugPrint('ðŸ“¤ Sending transaction to DB: $txJson');
       final result = await _appwriteService.createTransaction(txJson);
-      debugPrint('ðŸ“¥ DB response: ${result != null ? "SUCCESS" : "NULL (FAILED)"}');
+      session.checkSession();
 
       if (result != null) {
         final realTx = Transaction.fromJson(result);
 
-        // Remove temp and replace with real, BUT check if real already exists (added by fetchData)
-        final tempIndex = _transactions.indexWhere((t) => t.id == tempId);
-        final realIndex = _transactions.indexWhere((t) => t.id == realTx.id);
+        _reconcileTransactionInMemory(clientId, realTx);
 
-        if (tempIndex != -1) {
-          if (realIndex != -1) {
-            // Already there (maybe from a concurrent fetchData), just remove temp
-            _transactions.removeAt(tempIndex);
-          } else {
-            // Normal case: replace temp with real
-            _transactions[tempIndex] = realTx;
-          }
-          notifyListeners();
-        }
-
-        // Update Cache
+        // Update Cache & clear pending marker
         if (_isHiveInitialized) {
-          await _transactionBox.delete(tempId);
+          session.checkSession();
           await _transactionBox.put(realTx.id, realTx);
+          if (realTx.id != clientId) await _transactionBox.delete(clientId);
+          await _pendingBox.delete(clientId);
+          if (realTx.id != clientId) await _pendingBox.delete(realTx.id);
         }
 
         // Refresh meta data
@@ -379,28 +474,10 @@ class TransactionProvider extends ChangeNotifier {
         notifyListeners();
         return true;
       } else {
-        // This path usually means server returned null explicitly, which is rare for 'success'.
-        // Usually it throws.
         return false;
       }
     } catch (e) {
-      // Offline or Error
-      // Keep the optimistic update in memory/cache?
-      // If we want Offline-First, we keep it.
-      // But we need a syncer.
-      // For now, we will KEEP it in UI and Cache.
-      // Ideally we mark it as 'unsynced' but our model doesn't support it yet.
-      // User sees it. Next restart, 'fetchData' runs.
-      // 'fetchData' loads from cache (tempId exists).
-      // Then fetches from Server (tempId NOT there).
-      // Server list overwrites Cache.
-      // RESULT: Transaction Disappears on next sync if upload failed.
-      // This is "Online-First with Cache".
-      // To fix: 'fetchData' needs to merge?
-      // Merging is complex without unique IDs/Sync status.
-      // I will stick to this for now as MVP.
-      return false; // Indicating "Not synced" to UI?
-      // UI doesn't use the bool return much except for Dialog close.
+      return false;
     }
   }
 
@@ -415,7 +492,9 @@ class TransactionProvider extends ChangeNotifier {
     notifyListeners();
 
     if (_isHiveInitialized) {
+      session.checkSession();
       await _transactionBox.delete(id);
+      await _pendingBox.delete(id);
     }
 
     final success = await _appwriteService.deleteTransaction(id);
@@ -651,10 +730,18 @@ class TransactionProvider extends ChangeNotifier {
             .map((data) => Transaction.fromJson(data))
             .toList();
 
-        // Append ONLY new ones to avoid duplicates
+        // Append new ones and reconcile any matching pending local transactions
         for (var tx in newTransactions) {
-          if (!_transactions.any((t) => t.id == tx.id)) {
+          final existingIndex = _transactions.indexWhere((t) => t.id == tx.id);
+          if (existingIndex == -1) {
             _transactions.add(tx);
+          } else if (_isHiveInitialized && _isPendingId(tx.id)) {
+            _transactions[existingIndex] = tx;
+          }
+          if (_isHiveInitialized && _pendingBox.containsKey(tx.id)) {
+            session.checkSession();
+            await _pendingBox.delete(tx.id);
+            await _transactionBox.put(tx.id, tx);
           }
         }
         _transactions.sort((a, b) => b.dateTime.compareTo(a.dateTime));
@@ -667,6 +754,7 @@ class TransactionProvider extends ChangeNotifier {
         // However, persistent data should probably just be the 'top' items or we use a separate strategy.
         // For now, let's keep the cache updated with the expanded list up to a reasonable point.
         if (_transactions.length <= 100 && _isHiveInitialized) {
+          session.checkSession();
           await _transactionBox.putAll({
             for (var t in newTransactions) t.id: t,
           });
@@ -698,8 +786,13 @@ class TransactionProvider extends ChangeNotifier {
       // 2. Clear local data
       if (startDate == null && endDate == null) {
         if (_isHiveInitialized) {
+          session.checkSession();
           await _transactionBox.clear();
+          session.checkSession();
+          await _pendingBox.clear();
+          session.checkSession();
           await _categoryBox.clear();
+          session.checkSession();
           await _itemBox.clear();
         }
         _transactions = [];
@@ -717,7 +810,9 @@ class TransactionProvider extends ChangeNotifier {
         for (var t in toRemove) {
           _transactions.remove(t);
           if (_isHiveInitialized) {
+            session.checkSession();
             await _transactionBox.delete(t.id);
+            await _pendingBox.delete(t.id);
           }
         }
 

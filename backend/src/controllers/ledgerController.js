@@ -1,7 +1,12 @@
 const { page, dateRange } = require('./collectionFilters');
 const LedgerTransaction = require('../models/LedgerTransaction');
 const { serializeDoc, serializeDocs } = require('../utils/serializer');
-const { generateId } = require('../utils/idGenerator');
+const {
+  resolveClientId,
+  checkExistingOwnership,
+  saveIdempotent,
+  generateId,
+} = require('../utils/idempotency');
 
 // @desc    Get user ledger transactions with optional filters
 // @route   GET /api/ledger
@@ -49,12 +54,20 @@ exports.createLedgerTransaction = async (req, res) => {
       description,
       date,
       dateTime,
-      status,
-      $id
+      status
     } = req.body;
 
     if (amount === undefined) {
       return res.status(400).json({ message: 'amount is required' });
+    }
+
+    const clientId = resolveClientId(req);
+    const preCheck = await checkExistingOwnership(LedgerTransaction, clientId, userId, 'creatorId');
+    if (preCheck.status === 'conflict') {
+      return res.status(409).json({ message: 'Ledger transaction identifier conflict' });
+    }
+    if (preCheck.status === 'replay') {
+      return res.status(200).json(serializeDoc(preCheck.doc));
     }
 
     const txDate = dateTime ? new Date(dateTime) : (date ? new Date(date) : new Date());
@@ -72,8 +85,11 @@ exports.createLedgerTransaction = async (req, res) => {
       finalSenderName = person || senderName || '';
     }
 
+    if ((finalSenderId || finalReceiverId) && finalSenderId !== userId && finalReceiverId !== userId) {
+      return res.status(403).json({ message: 'Caller must participate in a shared ledger record' });
+    }
     const ledgerTx = new LedgerTransaction({
-      _id: $id || generateId(),
+      _id: clientId || generateId(),
       creatorId: userId,
       senderId: finalSenderId,
       receiverId: finalReceiverId,
@@ -88,7 +104,13 @@ exports.createLedgerTransaction = async (req, res) => {
       status: status || 'pending'
     });
 
-    await ledgerTx.save();
+    const saveResult = await saveIdempotent(LedgerTransaction, ledgerTx, userId, 'creatorId');
+    if (saveResult.conflict) {
+      return res.status(409).json({ message: 'Ledger transaction identifier conflict' });
+    }
+    if (saveResult.replay) {
+      return res.status(200).json(serializeDoc(saveResult.doc));
+    }
     res.status(201).json(serializeDoc(ledgerTx));
   } catch (error) {
     console.error('createLedgerTransaction error:', error);

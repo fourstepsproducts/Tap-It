@@ -274,6 +274,8 @@ async function runTests() {
     assert(catRes.statusCode === 201, 'Category created');
     const catId = catRes.data.$id || catRes.data._id;
 
+    assert((await req('POST', `/api/categories/${catId}/increment`, null, bobToken)).statusCode === 404,
+      'Another account cannot update categories');
     const catInc = await req('POST', `/api/categories/${catId}/increment`, null, aliceToken);
     assert(catInc.statusCode === 200, 'Category usage incremented');
     assert(catInc.data.usageCount === 1, 'Category usage count is 1');
@@ -292,6 +294,8 @@ async function runTests() {
     assert(itemRes.statusCode === 201, 'Item created');
     const itemId = itemRes.data.$id || itemRes.data._id;
 
+    assert((await req('POST', `/api/items/${itemId}/increment`, null, bobToken)).statusCode === 404,
+      'Another account cannot update items');
     const itemInc = await req('POST', `/api/items/${itemId}/increment`, null, aliceToken);
     assert(itemInc.statusCode === 200, 'Item usage incremented');
     assert(itemInc.data.usageCount === 1, 'Item usage count is 1');
@@ -332,6 +336,8 @@ async function runTests() {
     assert(ledgerRes.statusCode === 201, 'Ledger transaction created');
     const ledgerId = ledgerRes.data.$id || ledgerRes.data._id;
 
+    assert((await req('PATCH', `/api/ledger/${ledgerId}/status`, { status: 'cleared' }, bobToken)).statusCode === 404,
+      'Another account cannot update ledger');
     const updateLedger = await req('PATCH', `/api/ledger/${ledgerId}/status`, { status: 'cleared' }, aliceToken);
     assert(updateLedger.statusCode === 200 && updateLedger.data.status === 'cleared', 'Ledger status updated to cleared');
 
@@ -528,6 +534,8 @@ async function runTests() {
     assert(goalRes.statusCode === 201, 'Goal created');
     const goalId = goalRes.data.$id || goalRes.data._id;
 
+    assert((await req('PUT', `/api/goals/${goalId}`, { savedAmount: 1 }, bobToken)).statusCode === 404,
+      'Another account cannot update goals');
     const goalUpdate = await req('PUT', `/api/goals/${goalId}`, { savedAmount: 3000 }, aliceToken);
     assert(goalUpdate.statusCode === 200 && goalUpdate.data.savedAmount === 3000, 'Goal progress updated');
 
@@ -631,7 +639,20 @@ async function runTests() {
     assert(aliceReplacedUser.photoUrl === replacedPhotoUrl, 'User document has replaced photoUrl');
     assert(aliceReplacedProfile.photoUrl === replacedPhotoUrl, 'Profile document has replaced photoUrl');
 
+    const forgedNotice = await req('POST', '/api/notifications', {
+      userId: aliceId, title: 'Test', message: 'Test', type: 'general',
+    }, bobToken);
+    assert(forgedNotice.statusCode === 403, 'Arbitrary cross-account notification rejected');
+    const directory = await req('POST', '/api/profiles/batch', { userIds: [aliceId] }, bobToken);
+    assert(directory.statusCode === 200 && directory.data.documents.length === 1 &&
+      !('banks' in directory.data.documents[0]) && !('primaryPaymentMethods' in directory.data.documents[0]),
+      'Contact lookup omits private payment settings');
+
     // Test Delete Profile Photo
+    assert((await req('POST', '/api/auth/logout', null, bobToken)).statusCode === 200,
+      'Logout revokes the departing server session');
+    assert((await req('GET', '/api/transactions', null, bobToken)).statusCode === 401,
+      'Logged out token is rejected on a financial endpoint');
     const deletePhotoRes = await req('DELETE', '/api/upload/profile', null, aliceToken);
     assert(deletePhotoRes.statusCode === 200, 'Profile photo deleted successfully (200)');
 

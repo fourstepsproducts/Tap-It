@@ -1,3 +1,4 @@
+import '../services/api_client.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -20,6 +21,8 @@ class StarterGuide extends StatefulWidget {
 }
 
 class _StarterGuideState extends State<StarterGuide> {
+  final _owner = ApiClient.userId!;
+  String _key(String name) => ApiClient.boxName(name, _owner);
   int _currentStep = 0;
 
   final List<Map<String, String>> _guideData = [
@@ -47,7 +50,7 @@ class _StarterGuideState extends State<StarterGuide> {
 
   Future<void> _completeOnboarding() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('has_seen_guide', true);
+    await prefs.setBool(_key('has_seen_guide'), true);
     widget.onFinish();
   }
 

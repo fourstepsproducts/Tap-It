@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
+const RevokedSession = require('../models/RevokedSession');
 const User = require('../models/User');
 const Profile = require('../models/Profile');
 const { verifyPassword, hashPassword } = require('../utils/password');
@@ -11,7 +12,7 @@ const generateToken = (userId, email) => {
   if (!secret || secret === 'your_secret_key' || secret.trim() === '') {
     throw new Error('JWT_SECRET is not configured properly in environment.');
   }
-  return jwt.sign({ id: userId, email }, secret, { expiresIn: '30d' });
+  return jwt.sign({ id: userId, email }, secret, { expiresIn: '30d', jwtid: crypto.randomUUID() });
 };
 
 // Generate 20-character hexadecimal string matching Appwrite IDs
@@ -157,9 +158,15 @@ const getMe = async (req, res) => {
 
 /**
  * @route   POST /api/auth/logout
- * @desc    Logout (client deletes token; server returns success)
+ * @desc    Revoke this bearer token through its expiry
  */
 const logout = async (req, res) => {
+  try {
+    await RevokedSession.updateOne({ _id: req.sessionDigest },
+      { $set: { expiresAt: req.sessionExpiry } }, { upsert: true });
+  } catch {
+    return res.status(503).json({ message: 'Session revocation unavailable' });
+  }
   return res.status(200).json({
     success: true,
     message: 'Logged out successfully.',

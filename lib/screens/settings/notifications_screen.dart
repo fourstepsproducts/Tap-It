@@ -1,3 +1,4 @@
+import '../../services/api_client.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -12,6 +13,9 @@ class NotificationsScreen extends StatefulWidget {
 }
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
+  final _session = ApiClient();
+  final _owner = ApiClient.userId!;
+  String _key(String name) => ApiClient.boxName(name, _owner);
   bool _pushEnabled = true;
 
   bool _remindersEnabled = true;
@@ -26,11 +30,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Future<void> _loadPreferences() async {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
-      _pushEnabled = prefs.getBool('push_enabled') ?? true;
+      _pushEnabled = prefs.getBool(_key('push_enabled')) ?? true;
 
-      _remindersEnabled = prefs.getBool('reminders_enabled') ?? true;
-      final hour = prefs.getInt('reminder_hour') ?? 20;
-      final minute = prefs.getInt('reminder_minute') ?? 0;
+      _remindersEnabled = prefs.getBool(_key('reminders_enabled')) ?? true;
+      final hour = prefs.getInt(_key('reminder_hour')) ?? 20;
+      final minute = prefs.getInt(_key('reminder_minute')) ?? 0;
       _reminderTime = TimeOfDay(hour: hour, minute: minute);
     });
   }
@@ -38,9 +42,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Future<void> _updatePreference(String key, dynamic value) async {
     final prefs = await SharedPreferences.getInstance();
     if (value is bool) {
-      await prefs.setBool(key, value);
+      await prefs.setBool(_key(key), value);
     } else if (value is int) {
-      await prefs.setInt(key, value);
+      await prefs.setInt(_key(key), value);
     }
   }
 
@@ -93,6 +97,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               await _updatePreference('reminders_enabled', val);
 
               if (val) {
+                _session.checkSession();
                 await NotificationService().scheduleDailyNotification(
                   id: 0, // ID 0 for Daily Reminder
                   title: 'Daily Reminder',
@@ -101,6 +106,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   minute: _reminderTime.minute,
                 );
               } else {
+                _session.checkSession();
                 await NotificationService().cancelNotification(0);
               }
             },
@@ -118,7 +124,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   await _updatePreference('reminder_minute', time.minute);
 
                   // Reschedule
-                  await NotificationService().scheduleDailyNotification(
+                  _session.checkSession();
+                await NotificationService().scheduleDailyNotification(
                     id: 0,
                     title: 'Daily Reminder',
                     body: 'Time to log your daily expenses!',

@@ -1,4 +1,5 @@
-import 'package:flutter/foundation.dart' hide Category;
+import 'account_notifier.dart';
+import '../services/api_client.dart';
 
 import 'package:hive_flutter/hive_flutter.dart';
 import '../models/ledger_transaction.dart';
@@ -8,8 +9,11 @@ import '../models/category.dart';
 import 'transaction_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/widget_service.dart';
+import '../utils/id_generator.dart';
 
-class LedgerProvider extends ChangeNotifier {
+class LedgerProvider extends AccountNotifier {
+  final String _owner = ApiClient.userId!;
+
   final AppwriteService _appwriteService = AppwriteService();
 
   List<LedgerTransaction> _ledgerTransactions = [];
@@ -73,9 +77,9 @@ class LedgerProvider extends ChangeNotifier {
 
   Future<void> _initHive() async {
     if (_isHiveInitialized) return;
-    _ledgerBox = await Hive.openBox<LedgerTransaction>('mongo_ledger');
-    _hiddenPeopleBox = await Hive.openBox<String>('mongo_hidden_people');
-    _softDeletedPeopleBox = await Hive.openBox<String>('mongo_soft_deleted_people');
+    _ledgerBox = await Hive.openBox<LedgerTransaction>(ApiClient.boxName('ledger', _owner));
+    _hiddenPeopleBox = await Hive.openBox<String>(ApiClient.boxName('hidden_people', _owner));
+    _softDeletedPeopleBox = await Hive.openBox<String>(ApiClient.boxName('soft_deleted_people', _owner));
     _hiddenPeople = _hiddenPeopleBox.values.toList();
     _softDeletedPeople = _softDeletedPeopleBox.values.toList();
     _isHiveInitialized = true;
@@ -89,23 +93,14 @@ class LedgerProvider extends ChangeNotifier {
 
     await _initHive();
 
-    if (_currentUserId == null) {
-      final user = await _appwriteService.getCurrentUser();
-      if (user != null) {
-        _currentUserId = user['userId'];
-      } else {
-        _isLoading = false;
-        notifyListeners();
-        return;
-      }
-    }
-
+    _currentUserId = _owner;
     try {
       final cached = _ledgerBox.values.toList();
       _processTransactions(cached);
       notifyListeners();
 
       final data = await _appwriteService.getLedgerTransactions(limit: 25);
+      session.checkSession();
       if (data != null && data.isNotEmpty) {
         final networkTx = data
             .map((e) => LedgerTransaction.fromJson(e))
@@ -115,7 +110,9 @@ class LedgerProvider extends ChangeNotifier {
         if (networkTx.isNotEmpty) {
           _lastId = networkTx.last.id;
         }
+        session.checkSession();
         await _ledgerBox.clear();
+        session.checkSession();
         await _ledgerBox.putAll({for (var t in networkTx) t.id: t});
       } else {
         // SERVER IS EMPTY or Error: clear local state
@@ -124,6 +121,7 @@ class LedgerProvider extends ChangeNotifier {
         _outgoingRequests = [];
         _notes = [];
         _hasMore = false;
+        session.checkSession();
         await _ledgerBox.clear();
       }
     } catch (_) {
@@ -244,7 +242,7 @@ class LedgerProvider extends ChangeNotifier {
     String? customStatus,
   }) async {
     _currentUserId = currentUserId;
-    final tempId = 'temp_${DateTime.now().millisecondsSinceEpoch}';
+    final tempId = generateClientId();
     final now = DateTime.now();
 
     String status = customStatus ?? 'confirmed';
@@ -323,6 +321,7 @@ class LedgerProvider extends ChangeNotifier {
 
     try {
       final result = await _appwriteService.createLedgerTransaction({
+        'id': tempId,
         'senderName': actualSenderName,
         'senderPhone': actualSenderPhone ?? '',
         'senderId': actualSenderId ?? '',
@@ -334,6 +333,7 @@ class LedgerProvider extends ChangeNotifier {
         'dateTime': now.toIso8601String(),
         'status': status,
       });
+      session.checkSession();
 
       if (result != null) {
         LedgerTransaction realTx;
@@ -485,6 +485,7 @@ class LedgerProvider extends ChangeNotifier {
   Future<void> hidePerson(String name) async {
     if (!_hiddenPeople.contains(name)) {
       _hiddenPeople.add(name);
+      session.checkSession();
       await _hiddenPeopleBox.add(name);
       notifyListeners();
     }
@@ -508,6 +509,7 @@ class LedgerProvider extends ChangeNotifier {
   Future<void> softDeletePerson(String name) async {
     if (!_softDeletedPeople.contains(name)) {
       _softDeletedPeople.add(name);
+      session.checkSession();
       await _softDeletedPeopleBox.add(name);
       notifyListeners();
     }
@@ -615,6 +617,7 @@ class LedgerProvider extends ChangeNotifier {
         if (categoryId != null) {
           try {
             final result = await _appwriteService.createTransaction({
+              'id': deterministicScopedId(['ledger_sync', _owner, ledgerTx.id]),
               'title': title,
               'amount': ledgerTx.amount,
               'isExpense': isExpense,
@@ -677,6 +680,7 @@ class LedgerProvider extends ChangeNotifier {
         };
       }).toList();
 
+      session.checkSession();
       await WidgetService.updateLedgerWidgetData(
         netBalance: netBalance,
         youGet: totalSent,      // Money you sent is money you get back
@@ -796,6 +800,7 @@ class LedgerProvider extends ChangeNotifier {
       // 2. Clear local data
       if (startDate == null && endDate == null) {
         if (_isHiveInitialized) {
+          session.checkSession();
           await _ledgerBox.clear();
         }
         _ledgerTransactions = [];

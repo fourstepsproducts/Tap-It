@@ -121,14 +121,11 @@ exports.updateGroup = async (req, res) => {
   try {
     const userId = req.user._id;
     const { id } = req.params;
-    const updates = { ...req.body };
-
-    delete updates._id;
-    delete updates.$id;
-    delete updates.createdBy;
+    const updates = Object.fromEntries(['name', 'icon', 'type', 'currency', 'members']
+      .filter(field => Object.hasOwn(req.body, field)).map(field => [field, req.body[field]]));
 
     const group = await DutchGroup.findOneAndUpdate(
-      { _id: id, $or: [{ createdBy: userId }, { members: userId }] },
+      { _id: id, createdBy: userId },
       { $set: updates },
       { returnDocument: 'after' }
     );
@@ -462,6 +459,9 @@ exports.settleDebt = async (req, res) => {
       return res.status(400).json({ message: 'receiverId and amount are required' });
     }
 
+    if (finalPayerId !== userId || !group.members.includes(finalReceiverId)) {
+      return res.status(403).json({ message: 'Invalid settlement participants' });
+    }
     const settlement = new DutchSettlement({
       _id: $id || generateId(),
       groupId,

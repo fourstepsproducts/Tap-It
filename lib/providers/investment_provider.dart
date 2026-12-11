@@ -1,12 +1,16 @@
-import 'package:flutter/foundation.dart';
+import 'account_notifier.dart';
+import '../services/api_client.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../models/investment.dart';
 import '../models/investment_transaction.dart';
 import '../services/appwrite_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/widget_service.dart';
+import '../utils/id_generator.dart';
 
-class InvestmentProvider extends ChangeNotifier {
+class InvestmentProvider extends AccountNotifier {
+  final String _owner = ApiClient.userId!;
+
   final AppwriteService _appwriteService = AppwriteService();
 
   List<Investment> _investments = [];
@@ -85,6 +89,7 @@ class InvestmentProvider extends ChangeNotifier {
         };
       }).toList();
 
+      session.checkSession();
       await WidgetService.updateInvestWidgetData(
         currentValue: totalCurrentValue,
         investedAmount: totalInvestedValue,
@@ -99,9 +104,9 @@ class InvestmentProvider extends ChangeNotifier {
 
   Future<void> _initHive() async {
     if (_isHiveInitialized) return;
-    _investmentBox = await Hive.openBox<Investment>('mongo_investments');
+    _investmentBox = await Hive.openBox<Investment>(ApiClient.boxName('investments', _owner));
     _transactionBox = await Hive.openBox<InvestmentTransaction>(
-      'mongo_investment_transactions',
+      ApiClient.boxName('investment_transactions', _owner),
     );
     _isHiveInitialized = true;
   }
@@ -132,11 +137,14 @@ class InvestmentProvider extends ChangeNotifier {
           (a, b) => b.investedAmount.compareTo(a.investedAmount),
         );
         _hasMoreInvestments = networkInv.length >= 25;
+        session.checkSession();
         await _investmentBox.clear();
+        session.checkSession();
         await _investmentBox.putAll({for (var i in _investments) i.id: i});
       } else {
         _investments = [];
         _hasMoreInvestments = false;
+        session.checkSession();
         await _investmentBox.clear();
       }
 
@@ -151,16 +159,20 @@ class InvestmentProvider extends ChangeNotifier {
           _transactions.sort((a, b) => b.dateTime.compareTo(a.dateTime));
           _lastTransactionId = _transactions.last.id;
           _hasMoreTransactions = networkTx.length >= 25;
+          session.checkSession();
           await _transactionBox.clear();
+          session.checkSession();
           await _transactionBox.putAll({for (var t in _transactions) t.id: t});
         } else {
           _transactions = [];
           _hasMoreTransactions = false;
+          session.checkSession();
           await _transactionBox.clear();
         }
       } else {
         _transactions = [];
         _hasMoreTransactions = false;
+        session.checkSession();
         await _transactionBox.clear();
       }
     } catch (_) {
@@ -201,7 +213,7 @@ class InvestmentProvider extends ChangeNotifier {
     }
 
     // 2. Create New Investment
-    final tempId = DateTime.now().millisecondsSinceEpoch.toString();
+    final clientId = generateClientId();
     // Also create an initial "Buy" transaction for history for the new asset?
     // Current logic: Just creates summary.
     // Ideally: Create Investment + Create Transaction.
@@ -210,7 +222,7 @@ class InvestmentProvider extends ChangeNotifier {
     // Let's stick to current logic: Create Investment Object.
 
     final newInv = Investment(
-      id: tempId,
+      id: clientId,
       userId: '', // Set by backend/service context usually or ignored
       name: name,
       type: type,
@@ -224,25 +236,30 @@ class InvestmentProvider extends ChangeNotifier {
     notifyListeners();
 
     if (_isHiveInitialized) {
-      _investmentBox.put(tempId, newInv);
+      session.checkSession();
+      _investmentBox.put(clientId, newInv);
     }
 
     try {
       final result = await _appwriteService.createInvestment({
+        'id': clientId,
         'name': name,
         'type': type,
         'investedAmount': amount,
         'currentAmount': amount,
         'quantity': quantity,
       });
+      session.checkSession();
 
       if (result != null) {
         final realInv = Investment.fromJson(result);
-        final index = _investments.indexWhere((i) => i.id == tempId);
+        final index = _investments.indexWhere((i) => i.id == clientId);
         if (index != -1) {
           _investments[index] = realInv;
           if (_isHiveInitialized) {
-            await _investmentBox.delete(tempId);
+            session.checkSession();
+            if (realInv.id != clientId) await _investmentBox.delete(clientId);
+            session.checkSession();
             await _investmentBox.put(realInv.id, realInv);
           }
           notifyListeners();
@@ -318,8 +335,9 @@ class InvestmentProvider extends ChangeNotifier {
     }
 
     // 2. Create Transaction
+    final clientId = generateClientId();
     final tempTx = InvestmentTransaction(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      id: clientId,
       investmentId: investmentId,
       userId: '',
       type: type,
@@ -389,13 +407,15 @@ class InvestmentProvider extends ChangeNotifier {
 
     // API
     final txResult = await _appwriteService.createInvestmentTransaction({
+      'id': clientId,
       'investmentId': investmentId,
       'type': type,
       'amount': amount,
       'quantity': quantity,
       'pricePerUnit': price,
-      'dateTime': DateTime.now().toIso8601String(),
+      'dateTime': tempTx.dateTime.toIso8601String(),
     });
+    session.checkSession();
 
     if (txResult != null) {
       // Update Tx ID
@@ -404,7 +424,7 @@ class InvestmentProvider extends ChangeNotifier {
       if (txIndex != -1) {
         _transactions[txIndex] = realTx;
         if (_isHiveInitialized) {
-          _transactionBox.delete(tempTx.id);
+          if (realTx.id != tempTx.id) _transactionBox.delete(tempTx.id);
           _transactionBox.put(realTx.id, realTx);
         }
       }
@@ -446,6 +466,7 @@ class InvestmentProvider extends ChangeNotifier {
         _hasMoreTransactions = newData.length >= 25;
 
         if (_transactions.length <= 100 && _isHiveInitialized) {
+          session.checkSession();
           await _transactionBox.putAll({
             for (var t in newTransactions) t.id: t,
           });
@@ -484,6 +505,7 @@ class InvestmentProvider extends ChangeNotifier {
         _hasMoreInvestments = newData.length >= 25;
 
         if (_isHiveInitialized) {
+          session.checkSession();
           await _investmentBox.putAll({for (var i in newInvestments) i.id: i});
         }
       } else {
@@ -507,7 +529,9 @@ class InvestmentProvider extends ChangeNotifier {
       // 1. Clear local data PROACTIVELY (BEFORE server call)
       if (startDate == null && endDate == null) {
         if (_isHiveInitialized) {
+          session.checkSession();
           await _investmentBox.clear();
+          session.checkSession();
           await _transactionBox.clear();
         }
         _investments = [];
@@ -532,6 +556,7 @@ class InvestmentProvider extends ChangeNotifier {
         for (var i in invToRemove) {
           _investments.remove(i);
           if (_isHiveInitialized) {
+            session.checkSession();
             await _investmentBox.delete(i.id);
           }
         }
@@ -547,6 +572,7 @@ class InvestmentProvider extends ChangeNotifier {
         for (var t in txToRemove) {
           _transactions.remove(t);
           if (_isHiveInitialized) {
+            session.checkSession();
             await _transactionBox.delete(t.id);
           }
         }

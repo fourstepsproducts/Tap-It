@@ -2,7 +2,12 @@ const { page, dateRange } = require('./collectionFilters');
 const Investment = require('../models/Investment');
 const InvestmentTransaction = require('../models/InvestmentTransaction');
 const { serializeDoc, serializeDocs } = require('../utils/serializer');
-const { generateId } = require('../utils/idGenerator');
+const {
+  resolveClientId,
+  checkExistingOwnership,
+  saveIdempotent,
+  generateId,
+} = require('../utils/idempotency');
 
 // @desc    Get user investments
 // @route   GET /api/investments
@@ -38,8 +43,7 @@ exports.createInvestment = async (req, res) => {
       currentValue,
       type,
       quantity,
-      lastUpdated,
-      $id
+      lastUpdated
     } = req.body;
 
     const invName = name || title;
@@ -50,8 +54,17 @@ exports.createInvestment = async (req, res) => {
       return res.status(400).json({ message: 'name and invested amount are required' });
     }
 
+    const clientId = resolveClientId(req);
+    const preCheck = await checkExistingOwnership(Investment, clientId, userId);
+    if (preCheck.status === 'conflict') {
+      return res.status(409).json({ message: 'Investment identifier conflict' });
+    }
+    if (preCheck.status === 'replay') {
+      return res.status(200).json(serializeDoc(preCheck.doc));
+    }
+
     const investment = new Investment({
-      _id: $id || generateId(),
+      _id: clientId || generateId(),
       userId,
       name: invName,
       type: type || 'Stocks',
@@ -61,7 +74,13 @@ exports.createInvestment = async (req, res) => {
       lastUpdated: lastUpdated ? new Date(lastUpdated) : new Date()
     });
 
-    await investment.save();
+    const saveResult = await saveIdempotent(Investment, investment, userId);
+    if (saveResult.conflict) {
+      return res.status(409).json({ message: 'Investment identifier conflict' });
+    }
+    if (saveResult.replay) {
+      return res.status(200).json(serializeDoc(saveResult.doc));
+    }
     res.status(201).json(serializeDoc(investment));
   } catch (error) {
     console.error('createInvestment error:', error);
@@ -198,12 +217,20 @@ exports.createInvestmentTransaction = async (req, res) => {
       quantity,
       pricePerUnit,
       dateTime,
-      note,
-      $id
+      note
     } = req.body;
 
     if (!investmentId || !type || amount === undefined) {
       return res.status(400).json({ message: 'investmentId, type, and amount are required' });
+    }
+
+    const clientId = resolveClientId(req);
+    const preCheck = await checkExistingOwnership(InvestmentTransaction, clientId, userId);
+    if (preCheck.status === 'conflict') {
+      return res.status(409).json({ message: 'Investment transaction identifier conflict' });
+    }
+    if (preCheck.status === 'replay') {
+      return res.status(200).json(serializeDoc(preCheck.doc));
     }
 
     // Validate that the parent investment belongs to the authenticated user
@@ -213,7 +240,7 @@ exports.createInvestmentTransaction = async (req, res) => {
     }
 
     const invTx = new InvestmentTransaction({
-      _id: $id || generateId(),
+      _id: clientId || generateId(),
       userId,
       investmentId,
       type,
@@ -224,7 +251,13 @@ exports.createInvestmentTransaction = async (req, res) => {
       note: note || null
     });
 
-    await invTx.save();
+    const saveResult = await saveIdempotent(InvestmentTransaction, invTx, userId);
+    if (saveResult.conflict) {
+      return res.status(409).json({ message: 'Investment transaction identifier conflict' });
+    }
+    if (saveResult.replay) {
+      return res.status(200).json(serializeDoc(saveResult.doc));
+    }
     res.status(201).json(serializeDoc(invTx));
   } catch (error) {
     console.error('createInvestmentTransaction error:', error);

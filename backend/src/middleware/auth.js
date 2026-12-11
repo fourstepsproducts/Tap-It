@@ -1,3 +1,5 @@
+const crypto = require('crypto');
+const RevokedSession = require('../models/RevokedSession');
 const jwt = require('jsonwebtoken');
 
 /**
@@ -5,7 +7,7 @@ const jwt = require('jsonwebtoken');
  * Strictly verifies JWT tokens against JWT_SECRET.
  * Rejects requests if JWT_SECRET is missing or insecure placeholder.
  */
-const authMiddleware = (req, res, next) => {
+const authMiddleware = async (req, res, next) => {
   const secret = process.env.JWT_SECRET;
 
   if (!secret || secret === 'your_secret_key' || secret.trim() === '') {
@@ -29,6 +31,21 @@ const authMiddleware = (req, res, next) => {
 
   try {
     const decoded = jwt.verify(token, secret);
+    if (typeof (decoded.id || decoded._id) !== 'string' || !(decoded.id || decoded._id).trim()) {
+      return res.status(401).json({ message: 'Invalid session identity' });
+    }
+    req.sessionDigest = crypto.createHash('sha256').update(token).digest('hex');
+    req.sessionExpiry = new Date(decoded.exp * 1000);
+    if (!Number.isFinite(req.sessionExpiry.getTime())) {
+      return res.status(401).json({ message: 'Invalid session expiry' });
+    }
+    try {
+      if (await RevokedSession.exists({ _id: req.sessionDigest })) {
+        return res.status(401).json({ message: 'Session has ended' });
+      }
+    } catch {
+      return res.status(503).json({ message: 'Session validation unavailable' });
+    }
     req.user = {
       _id: decoded.id || decoded._id,
       id: decoded.id || decoded._id,

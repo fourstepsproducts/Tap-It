@@ -72,101 +72,117 @@ class MyApp extends StatelessWidget {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => UserProvider()),
-        ChangeNotifierProvider(create: (_) => TransactionProvider()),
-        ChangeNotifierProvider(create: (_) => LedgerProvider()),
         ChangeNotifierProvider(create: (_) => ThemeProvider()),
         ChangeNotifierProvider(create: (_) => CurrencyProvider()),
-        ChangeNotifierProvider(create: (_) => InvestmentProvider()),
-        ChangeNotifierProvider(create: (_) => DutchProvider()),
-        ChangeNotifierProvider(create: (_) => NotificationProvider()),
-        ChangeNotifierProvider(create: (_) => GoalProvider()..init()),
       ],
       child: Consumer2<UserProvider, ThemeProvider>(
         builder: (context, userProvider, themeProvider, _) {
-          return MaterialApp(
-            title: 'Tap It',
-            debugShowCheckedModeBanner: false,
-            themeMode: themeProvider.themeMode,
-            theme: ThemeData(
-              colorScheme: ColorScheme.light(
-                primary: themeProvider.seedColor,
-                onPrimary: Colors.white,
-                primaryContainer: themeProvider.seedColor.withOpacity(0.1),
-                onPrimaryContainer: themeProvider.seedColor,
-                secondary: themeProvider.seedColor,
-                onSecondary: Colors.white,
-                surface: Colors.white,
-                onSurface: const Color(0xFF1E1E1E),
-                background: const Color(0xFFF8F9FA),
-                onBackground: const Color(0xFF1E1E1E),
-                error: const Color(0xFFFF6B6B),
-              ),
-              useMaterial3: true,
-              scaffoldBackgroundColor: Colors.white,
-              snackBarTheme: SnackBarThemeData(
-                backgroundColor: themeProvider.seedColor,
-                contentTextStyle: const TextStyle(color: Colors.white),
-                behavior: SnackBarBehavior.floating,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              appBarTheme: const AppBarTheme(
-                backgroundColor: Colors.white,
-                elevation: 0,
-                iconTheme: IconThemeData(color: Colors.black),
-                titleTextStyle: TextStyle(
-                  color: Colors.black,
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
+          return MultiProvider(
+            key: ValueKey(
+              userProvider.isAuthenticated ? userProvider.generation : -1,
             ),
-            darkTheme: ThemeData(
-              colorScheme: ColorScheme.dark(
-                primary: themeProvider.seedColor,
-                onPrimary: Colors.white,
-                primaryContainer: themeProvider.seedColor.withOpacity(0.2),
-                onPrimaryContainer: themeProvider.seedColor.withOpacity(0.8),
-                secondary: themeProvider.seedColor,
-                onSecondary: Colors.white,
-                surface: const Color(0xFF1E1E1E),
-                onSurface: Colors.white,
-                background: const Color(0xFF121212),
-                onBackground: Colors.white,
-                error: const Color(0xFFFF6B6B),
-                errorContainer: const Color(0xFF422222),
-                onErrorContainer: const Color(0xFFFFD9D9),
+            providers: [
+              ChangeNotifierProvider(create: (_) => TransactionProvider()),
+              ChangeNotifierProvider(create: (_) => LedgerProvider()),
+              ChangeNotifierProvider(create: (_) => InvestmentProvider()),
+              ChangeNotifierProvider(create: (_) => DutchProvider()),
+              ChangeNotifierProvider(
+                create: (_) =>
+                    NotificationProvider()..init(userProvider.user!.userId),
               ),
-              useMaterial3: true,
-              scaffoldBackgroundColor: const Color(0xFF121212),
-              cardColor: const Color(0xFF1E1E1E),
-              snackBarTheme: SnackBarThemeData(
-                backgroundColor: themeProvider.seedColor,
-                contentTextStyle: const TextStyle(color: Colors.white),
-                behavior: SnackBarBehavior.floating,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+              ChangeNotifierProvider(create: (_) => GoalProvider()..init()),
+            ],
+            child: MaterialApp(
+              title: 'Tap It',
+              debugShowCheckedModeBanner: false,
+              themeMode: themeProvider.themeMode,
+              theme: ThemeData(
+                colorScheme: ColorScheme.light(
+                  primary: themeProvider.seedColor,
+                  onPrimary: Colors.white,
+                  primaryContainer: themeProvider.seedColor.withOpacity(0.1),
+                  onPrimaryContainer: themeProvider.seedColor,
+                  secondary: themeProvider.seedColor,
+                  onSecondary: Colors.white,
+                  surface: Colors.white,
+                  onSurface: const Color(0xFF1E1E1E),
+                  background: const Color(0xFFF8F9FA),
+                  onBackground: const Color(0xFF1E1E1E),
+                  error: const Color(0xFFFF6B6B),
+                ),
+                useMaterial3: true,
+                scaffoldBackgroundColor: Colors.white,
+                snackBarTheme: SnackBarThemeData(
+                  backgroundColor: themeProvider.seedColor,
+                  contentTextStyle: const TextStyle(color: Colors.white),
+                  behavior: SnackBarBehavior.floating,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                appBarTheme: const AppBarTheme(
+                  backgroundColor: Colors.white,
+                  elevation: 0,
+                  iconTheme: IconThemeData(color: Colors.black),
+                  titleTextStyle: TextStyle(
+                    color: Colors.black,
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
-              appBarTheme: const AppBarTheme(
-                backgroundColor: Color(0xFF121212),
-                elevation: 0,
-                iconTheme: IconThemeData(color: Colors.white),
-                titleTextStyle: TextStyle(
-                  color: Colors.white,
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
+              darkTheme: ThemeData(
+                colorScheme: ColorScheme.dark(
+                  primary: themeProvider.seedColor,
+                  onPrimary: Colors.white,
+                  primaryContainer: themeProvider.seedColor.withOpacity(0.2),
+                  onPrimaryContainer: themeProvider.seedColor.withOpacity(0.8),
+                  secondary: themeProvider.seedColor,
+                  onSecondary: Colors.white,
+                  surface: const Color(0xFF1E1E1E),
+                  onSurface: Colors.white,
+                  background: const Color(0xFF121212),
+                  onBackground: Colors.white,
+                  error: const Color(0xFFFF6B6B),
+                  errorContainer: const Color(0xFF422222),
+                  onErrorContainer: const Color(0xFFFFD9D9),
+                ),
+                useMaterial3: true,
+                scaffoldBackgroundColor: const Color(0xFF121212),
+                cardColor: const Color(0xFF1E1E1E),
+                snackBarTheme: SnackBarThemeData(
+                  backgroundColor: themeProvider.seedColor,
+                  contentTextStyle: const TextStyle(color: Colors.white),
+                  behavior: SnackBarBehavior.floating,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                appBarTheme: const AppBarTheme(
+                  backgroundColor: Color(0xFF121212),
+                  elevation: 0,
+                  iconTheme: IconThemeData(color: Colors.white),
+                  titleTextStyle: TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
+              home: userProvider.isAuthenticated
+                  ? const HomeScreen()
+                  : const AuthWrapper(),
+              routes: {
+                '/login': (context) => const LoginScreen(),
+                '/signup': (context) => const SignUpScreen(),
+                '/home': (context) => userProvider.isAuthenticated
+                    ? const HomeScreen()
+                    : const LoginScreen(),
+                '/ledger': (context) => userProvider.isAuthenticated
+                    ? const LedgerScreen()
+                    : const LoginScreen(),
+              },
             ),
-            home: const AuthWrapper(),
-            routes: {
-              '/login': (context) => const LoginScreen(),
-              '/signup': (context) => const SignUpScreen(),
-              '/home': (context) => const HomeScreen(),
-              '/ledger': (context) => const LedgerScreen(),
-            },
           );
         },
       ),
@@ -185,13 +201,13 @@ class _AuthWrapperState extends State<AuthWrapper> {
   @override
   void initState() {
     super.initState();
-    _initApp();
+    if (!context.read<UserProvider>().isInitialCheckDone) _initApp();
   }
 
   Future<void> _initApp() async {
     // Check Auth
-    await context.read<UserProvider>().checkAuthStatus();
-
+    final auth = context.read<UserProvider>();
+    await auth.checkAuthStatus();
 
     // Init Notifications (Don't block UI)
     try {
@@ -199,17 +215,6 @@ class _AuthWrapperState extends State<AuthWrapper> {
       await NotificationService().requestPermissions();
     } catch (e) {
       // ignore: empty_catches
-    }
-
-    // Setup Notification Provider
-    if (mounted) {
-      final user = context.read<UserProvider>().user;
-      if (user != null) {
-        // Run in background to avoid blocking
-        Future.microtask(
-          () => context.read<NotificationProvider>().init(user.userId),
-        );
-      }
     }
   }
 

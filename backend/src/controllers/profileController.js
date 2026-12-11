@@ -57,7 +57,7 @@ const searchProfiles = async (req, res) => {
     const regex = new RegExp(query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
     const profiles = await Profile.find({
       $or: [{ name: regex }, { phone: regex }, { email: regex }],
-    }).limit(20);
+    }).select('userId name email phone photoUrl').limit(20);
     return res.status(200).json(serializeList(profiles));
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
@@ -68,7 +68,7 @@ const searchProfiles = async (req, res) => {
 const getProfilesByIds = async (req, res) => {
   try {
     const userIds = req.body.userIds || [];
-    const profiles = await Profile.find({ userId: { $in: userIds } });
+    const profiles = await Profile.find({ userId: { $in: userIds } }).select('userId name email phone photoUrl');
     return res.status(200).json(serializeList(profiles));
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
@@ -80,7 +80,7 @@ async function getByPhone(req, res) {
     const phone = String(req.query.phone || '').trim();
     const digits = phone.replace(/\D/g, '');
     if (!digits) return res.json(null);
-    const profile = await Profile.findOne({ phone: { $in: [phone, digits, '+' + digits] } });
+    const profile = await Profile.findOne({ phone: { $in: [phone, digits, '+' + digits] } }).select('userId name email phone photoUrl');
     res.json(serializeDoc(profile));
   } catch (err) {
     res.status(500).json({ message: err.message });

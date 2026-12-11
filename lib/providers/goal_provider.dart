@@ -1,9 +1,11 @@
+import 'account_notifier.dart';
 import 'package:flutter/foundation.dart';
 import '../models/goal.dart';
 import '../services/api_client.dart';
 import '../services/appwrite_service.dart';
 
-class GoalProvider extends ChangeNotifier {
+class GoalProvider extends AccountNotifier {
+
   final AppwriteService _appwriteService = AppwriteService();
   final ApiClient _api = ApiClient();
   bool _isInitialized = false;
@@ -48,7 +50,7 @@ class GoalProvider extends ChangeNotifier {
       }
 
       final result = await _api.request('GET', '/goals');
-      final list = result is List ? result : (result['documents'] as List? ?? []);
+      final list = result == null ? const [] : result is List ? result : result['documents'] as List;
       _goals = list
           .map((doc) => Goal.fromJson(Map<String, dynamic>.from(doc)))
           .toList();

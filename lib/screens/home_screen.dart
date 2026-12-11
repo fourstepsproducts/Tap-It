@@ -1,3 +1,4 @@
+import '../services/api_client.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -41,6 +42,8 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  final _owner = ApiClient.userId!;
+  String _key(String name) => ApiClient.boxName(name, _owner);
   int _selectedIndex = 0;
   // 0: Personal, 1: Ledger, 2: Investment, 3: Dutch
   int _currentMode = 0;
@@ -56,7 +59,7 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final bool isBiometricEnabled =
-          prefs.getBool('biometric_enabled') ?? false;
+          prefs.getBool(_key('biometric_enabled')) ?? prefs.getBool('biometric_enabled') ?? false;
 
       if (!isBiometricEnabled) {
         setState(() {
@@ -94,7 +97,7 @@ class _HomeScreenState extends State<HomeScreen> {
     Future.microtask(() async {
       final userProvider = context.read<UserProvider>();
       final prefs = await SharedPreferences.getInstance();
-      final hasSeenGuide = prefs.getBool('has_seen_guide') ?? false;
+      final hasSeenGuide = prefs.getBool(_key('has_seen_guide')) ?? false;
 
       if (!hasSeenGuide && mounted) {
         setState(() => _showGuide = true);
@@ -129,9 +132,7 @@ class _HomeScreenState extends State<HomeScreen> {
               }
             });
 
-            context.read<TransactionProvider>().fetchData().then((_) {
-              context.read<TransactionProvider>().syncWidget();
-            });
+            context.read<TransactionProvider>().fetchData();
             context.read<LedgerProvider>().fetchLedgerTransactions();
             context.read<InvestmentProvider>().fetchInvestments();
             context.read<DutchProvider>().fetchGlobalData();

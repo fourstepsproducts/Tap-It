@@ -199,7 +199,9 @@ class NotificationService {
   }
 
   Future<void> cancelAllNotifications() async {
-    await flutterLocalNotificationsPlugin.cancelAll();
+    if (!kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS)) {
+      await flutterLocalNotificationsPlugin.cancelAll();
+    }
   }
 
   // Helpers

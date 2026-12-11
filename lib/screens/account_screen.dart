@@ -295,7 +295,6 @@ class AccountScreen extends StatelessWidget {
                     child: ElevatedButton.icon(
                       onPressed: () {
                         context.read<UserProvider>().logout();
-                        Navigator.of(context).pushReplacementNamed('/login');
                       },
                       icon: const Icon(Icons.logout),
                       label: const Text('Logout'),

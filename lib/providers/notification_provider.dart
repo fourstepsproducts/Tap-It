@@ -1,7 +1,8 @@
-import 'package:flutter/foundation.dart';
+import 'account_notifier.dart';
 import '../services/appwrite_service.dart';
 
-class NotificationProvider extends ChangeNotifier {
+class NotificationProvider extends AccountNotifier {
+
   final AppwriteService _appwriteService = AppwriteService();
 
   List<Map<String, dynamic>> _notifications = [];

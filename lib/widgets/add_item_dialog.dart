@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/api_client.dart';
 import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../providers/user_provider.dart';
@@ -33,6 +34,7 @@ class AddItemDialog extends StatefulWidget {
 }
 
 class _AddItemDialogState extends State<AddItemDialog> {
+  final _session = ApiClient();
   late TextEditingController _titleController;
   late TextEditingController _amountController;
   late bool _isDaily;
@@ -911,6 +913,7 @@ class _AddItemDialogState extends State<AddItemDialog> {
     String itemId, {
     required bool isUpdate,
   }) async {
+    if (!mounted || _session.session != ApiClient.generation) return;
     if (_dueDay == null || _isDaily) {
       if (isUpdate) {
         await NotificationService().cancelNotification(itemId.hashCode);

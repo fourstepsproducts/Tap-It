@@ -5,6 +5,13 @@ import '../models/item.dart';
 class WidgetService {
   static const MethodChannel _channel = MethodChannel('com.example.track_expense/widget');
 
+  static Future<void> clear() async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      final cleared = await _channel.invokeMethod<bool>('clearWidgets', <String, String>{});
+      if (cleared != true) throw StateError('Unable to clear Android widgets');
+    }
+  }
+
   static void listenForWidgetInteraction(Function(int, {String? subTab}) onTabChange) {
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'openTab') {

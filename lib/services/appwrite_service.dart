@@ -5,10 +5,6 @@ import 'package:image_picker/image_picker.dart';
 import 'api_client.dart';
 
 class AppwriteService {
-  static final AppwriteService _instance = AppwriteService._internal();
-  factory AppwriteService() => _instance;
-  AppwriteService._internal();
-
   final _api = ApiClient();
 
   Future<List<Map<String, dynamic>>> _list(
@@ -23,7 +19,11 @@ class AppwriteService {
       body: body,
     );
     return List<Map<String, dynamic>>.from(
-      result is List ? result : result['documents'],
+      result == null
+          ? const []
+          : result is List
+          ? result
+          : result['documents'],
     );
   }
 
@@ -66,17 +66,12 @@ class AppwriteService {
     required String phone,
   }) async {
     try {
-      try {
-        return await _authenticate('/auth/register', {
-          'name': name,
-          'email': email,
-          'password': password,
-          'phone': phone,
-        });
-      } on ApiException catch (e) {
-        if (e.code == 409) return login(email: email, password: password);
-        rethrow;
-      }
+      return await _authenticate('/auth/register', {
+        'name': name,
+        'email': email,
+        'password': password,
+        'phone': phone,
+      });
     } catch (e) {
       return {'success': false, 'message': e.toString()};
     }
@@ -121,7 +116,9 @@ class AppwriteService {
     }
   }
 
-  Future<Map<String, dynamic>?> getCurrentUser() async {
+  Future<Map<String, dynamic>?> getCurrentUser({
+    bool propagateFailure = false,
+  }) async {
     try {
       final result = await _api.request('GET', '/auth/me');
       final user = result['user'];
@@ -144,6 +141,7 @@ class AppwriteService {
         ),
       };
     } catch (e) {
+      if (propagateFailure) rethrow;
       return null;
     }
   }
@@ -158,11 +156,7 @@ class AppwriteService {
       await _api.request(
         'PUT',
         '/profiles/me',
-        body: {
-          'name': name,
-          'phone': phone,
-          if (photoUrl != null) 'photoUrl': photoUrl,
-        },
+        body: {'name': name, 'phone': phone, 'photoUrl': ?photoUrl},
       );
       return true;
     } catch (e) {
@@ -198,8 +192,7 @@ class AppwriteService {
         body: {
           'banks': banks,
           'primaryPaymentMethods': primaryPaymentMethods,
-          if (customPaymentMethods != null)
-            'customPaymentMethods': customPaymentMethods,
+          'customPaymentMethods': ?customPaymentMethods,
         },
       );
       return true;
@@ -208,15 +201,16 @@ class AppwriteService {
     }
   }
 
+  // Retrieve all transactions for accurate account balances.
+  Future<List<Map<String, dynamic>>> getAllTransactions() async {
+    return await _list('/transactions');
+  }
+
   Future<List<Map<String, dynamic>>> getTransactions({
     int limit = 25,
     String? lastId,
   }) async {
-    try {
-      return await _list('/transactions', query: _page(limit, lastId));
-    } catch (e) {
-      return [];
-    }
+    return await _list('/transactions', query: _page(limit, lastId));
   }
 
   Future<Map<String, dynamic>?> createTransaction(
@@ -273,11 +267,7 @@ class AppwriteService {
   Future<List<Map<String, dynamic>>> getProfilesByIds(
     List<String> userIds,
   ) async {
-    try {
-      return await _list('/profiles/batch', body: {'userIds': userIds});
-    } catch (e) {
-      return [];
-    }
+    return await _list('/profiles/batch', body: {'userIds': userIds});
   }
 
   Future<Map<String, dynamic>?> getUserByPhone(String phone) async {
@@ -341,11 +331,7 @@ class AppwriteService {
   }
 
   Future<List<Map<String, dynamic>>> getCategories() async {
-    try {
-      return await _list('/categories');
-    } catch (e) {
-      return [];
-    }
+    return await _list('/categories');
   }
 
   Future<Map<String, dynamic>?> createCategory(
@@ -380,19 +366,11 @@ class AppwriteService {
   }
 
   Future<List<Map<String, dynamic>>> getQuickItems() async {
-    try {
-      return await _list('/items', query: {'quick': 'true'});
-    } catch (e) {
-      return [];
-    }
+    return await _list('/items', query: {'quick': 'true'});
   }
 
   Future<List<Map<String, dynamic>>> getItems(String categoryId) async {
-    try {
-      return await _list('/items', query: {'categoryId': categoryId});
-    } catch (e) {
-      return [];
-    }
+    return await _list('/items', query: {'categoryId': categoryId});
   }
 
   Future<Map<String, dynamic>?> createItem(Map<String, dynamic> data) async {
@@ -418,22 +396,14 @@ class AppwriteService {
   }
 
   Future<List<Map<String, dynamic>>> searchContacts(String query) async {
-    try {
-      return await _list('/profiles/search', query: {'q': query});
-    } catch (e) {
-      return [];
-    }
+    return await _list('/profiles/search', query: {'q': query});
   }
 
   Future<List<Map<String, dynamic>>?> getLedgerTransactions({
     String? lastId,
     int limit = 25,
   }) async {
-    try {
-      return await _list('/ledger', query: _page(limit, lastId));
-    } catch (e) {
-      return null;
-    }
+    return await _list('/ledger', query: _page(limit, lastId));
   }
 
   Future<bool> deleteLedgerTransaction(String id) async {
@@ -488,7 +458,7 @@ class AppwriteService {
     required String userId,
     required String title,
     required String message,
-    required String type, // 'nudge', 'reminder', etc.
+    required String type,
     String? scheduledDate,
   }) async {
     // Forward to unified createNotification method
@@ -505,18 +475,22 @@ class AppwriteService {
     int limit = 100,
     String? lastId,
   }) async {
-    try {
-      return await _list('/investments', query: _page(limit, lastId));
-    } catch (e) {
-      return [];
-    }
+    return await _list('/investments', query: _page(limit, lastId));
   }
 
   Future<Map<String, dynamic>?> createInvestment(
     Map<String, dynamic> data,
   ) async {
     try {
-      return await _api.request('POST', '/investments', body: {...data,'investedAmount':data['investedAmount'] ?? 0,'currentAmount':data['currentAmount'] ?? 0});
+      return await _api.request(
+        'POST',
+        '/investments',
+        body: {
+          ...data,
+          'investedAmount': data['investedAmount'] ?? 0,
+          'currentAmount': data['currentAmount'] ?? 0,
+        },
+      );
     } catch (e) {
       return null;
     }
@@ -552,14 +526,10 @@ class AppwriteService {
     int limit = 25,
     String? lastId,
   }) async {
-    try {
-      return await _list(
-        '/investments/transactions',
-        query: _page(limit, lastId),
-      );
-    } catch (e) {
-      return [];
-    }
+    return await _list(
+      '/investments/transactions',
+      query: _page(limit, lastId),
+    );
   }
 
   Future<Map<String, dynamic>?> createInvestmentTransaction(
@@ -580,24 +550,20 @@ class AppwriteService {
     String userId, {
     int limit = 20,
   }) async {
-    try {
-      final rows = await _list(
-        '/notifications',
-        query: {'limit': limit.toString()},
-      );
-      return rows
-          .where(
-            (row) =>
-                DateTime.tryParse(
-                  row['scheduledDate']?.toString() ?? '',
-                )?.isAfter(DateTime.now()) !=
-                true,
-          )
-          .map((row) => {...row, 'receiverId': row['userId']})
-          .toList();
-    } catch (e) {
-      return [];
-    }
+    final rows = await _list(
+      '/notifications',
+      query: {'limit': limit.toString()},
+    );
+    return rows
+        .where(
+          (row) =>
+              DateTime.tryParse(
+                row['scheduledDate']?.toString() ?? '',
+              )?.isAfter(DateTime.now()) !=
+              true,
+        )
+        .map((row) => {...row, 'receiverId': row['userId']})
+        .toList();
   }
 
   Future<bool> createNotification({

@@ -52,6 +52,7 @@ class PersonLedgerScreen extends StatefulWidget {
 }
 
 class _PersonLedgerScreenState extends State<PersonLedgerScreen> {
+  final _service = AppwriteService();
   final ScrollController _scrollController =
       ScrollController(); // Added ScrollController
   // Scroll logic replaced by reverse:true ListView
@@ -406,10 +407,10 @@ class _PersonLedgerScreenState extends State<PersonLedgerScreen> {
         ),
       );
 
-      final user = await AppwriteService().getUserByPhone(widget.personPhone);
+      final user = await _service.getUserByPhone(widget.personPhone);
 
       if (user != null) {
-        await AppwriteService().sendNotification(
+        await _service.sendNotification(
           userId: user['userId'],
           title: 'Payment Nudge',
           message: 'Friendly reminder to settle up!',
@@ -583,12 +584,12 @@ class _PersonLedgerScreenState extends State<PersonLedgerScreen> {
         ),
       );
 
-      final user = await AppwriteService().getUserByPhone(widget.personPhone);
+      final user = await _service.getUserByPhone(widget.personPhone);
 
       if (user != null) {
         for (var date in dates) {
           final scheduledTime = DateTime(date.year, date.month, date.day, 10, 0); // 10 AM default
-          await AppwriteService().sendNotification(
+          await _service.sendNotification(
             userId: user['userId'],
             title: 'Payment Nudge',
             message: 'Friendly reminder to settle up!',
