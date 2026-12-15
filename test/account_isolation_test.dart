@@ -75,6 +75,20 @@ void main() {
           expect((await auth.login('a', 'secret'))['success'], true);
           final a = TransactionProvider();
           await a.fetchData();
+          expect(
+            () => a.addSyncedTransaction(
+              Transaction(
+                id: 'foreign_transaction',
+                userId: 'B',
+                title: 'Foreign transaction',
+                amount: 500,
+                dateTime: DateTime(2026),
+              ),
+            ),
+            throwsStateError,
+          );
+
+          expect(a.transactions.length, 1);
           expect(a.totalBalance, 19900);
           final oldClient = ApiClient();
           final pending = () async {
@@ -131,6 +145,7 @@ void main() {
             'temp_work',
             Transaction(
               id: 'temp_work',
+              userId: 'A',
               title: 'pending',
               amount: 4,
               dateTime: DateTime(2024),
@@ -140,7 +155,23 @@ void main() {
           records = false;
           await again.fetchData();
           expect(again.transactions.map((t) => t.id), ['temp_work']);
-          expect(box.containsKey('temp_work'), true);
+          await box.put(
+            'temp_unverified',
+            Transaction(
+              id: 'temp_unverified',
+              title: 'Unverified legacy transaction',
+              amount: 50,
+              dateTime: DateTime(2024),
+            ),
+          );
+
+          await again.fetchData();
+
+          expect(box.containsKey('temp_unverified'), true);
+          expect(
+            again.transactions.any((t) => t.id == 'temp_unverified'),
+            false,
+          );
           expired = true;
           await restored.checkAuthStatus();
           expect(restored.isAuthenticated, false);
@@ -185,7 +216,7 @@ void main() {
           }
           if (path.endsWith('/transactions') && records && principal == 'A') {
             return http.Response(
-              '[{"id":"confirmed","amount":19900,"isExpense":false}]',
+              '[{"id":"confirmed","userId":"A","amount":19900,"isExpense":false}]',
               200,
             );
           }

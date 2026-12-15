@@ -13,6 +13,17 @@ import '../utils/id_generator.dart';
 class TransactionProvider extends AccountNotifier {
   final String _owner = ApiClient.userId!;
 
+  bool _ownsTransaction(Transaction tx) {
+    return tx.userId == _owner;
+  }
+
+  Transaction _requireOwnedTransaction(Transaction tx) {
+    if (!_ownsTransaction(tx)) {
+      throw StateError('Transaction ownership mismatch');
+    }
+    return tx;
+  }
+
   final AppwriteService _appwriteService = AppwriteService();
 
   List<Transaction> _transactions = [];
@@ -165,7 +176,9 @@ class TransactionProvider extends AccountNotifier {
     }
 
     final pending =
-        _transactionBox.values.where((tx) => _isPendingId(tx.id)).toList()
+        _transactionBox.values
+            .where((tx) => _ownsTransaction(tx) && _isPendingId(tx.id))
+            .toList()
           ..sort((a, b) => a.dateTime.compareTo(b.dateTime));
 
     if (pending.isEmpty) return;
@@ -178,7 +191,7 @@ class TransactionProvider extends AccountNotifier {
       );
       session.checkSession();
       if (result != null) {
-        final realTx = Transaction.fromJson(result);
+        final realTx = _requireOwnedTransaction(Transaction.fromJson(result));
         _reconcileTransactionInMemory(pendingTx.id, realTx);
         await _transactionBox.put(realTx.id, realTx);
         if (realTx.id != pendingTx.id) {
@@ -208,7 +221,9 @@ class TransactionProvider extends AccountNotifier {
       await _initHive();
 
       // 1. Load from Cache immediately
-      _transactions = _transactionBox.values.toList();
+      session.checkSession();
+
+      _transactions = _transactionBox.values.where(_ownsTransaction).toList();
       _transactions.sort((a, b) => b.dateTime.compareTo(a.dateTime));
 
       _categories = _categoryBox.values.toList();
@@ -225,6 +240,7 @@ class TransactionProvider extends AccountNotifier {
 
       final networkTransactions = transactionData
           .map((data) => Transaction.fromJson(data))
+          .map(_requireOwnedTransaction)
           .toList();
 
       {
@@ -237,7 +253,12 @@ class TransactionProvider extends AccountNotifier {
 
         // Merge: Keep network transactions, BUT also keep any local pending ones that aren't confirmed yet
         final pendingTransactions = _transactionBox.values
-            .where((tx) => _isPendingId(tx.id) && !serverIds.contains(tx.id))
+            .where(
+              (tx) =>
+                  _ownsTransaction(tx) &&
+                  _isPendingId(tx.id) &&
+                  !serverIds.contains(tx.id),
+            )
             .toList();
 
         _transactions = [...networkTransactions, ...pendingTransactions];
@@ -427,6 +448,7 @@ class TransactionProvider extends AccountNotifier {
     final clientId = generateClientId();
     final newTransaction = Transaction(
       id: clientId,
+      userId: _owner,
       title: title,
       amount: amount,
       isExpense: isExpense,
@@ -454,7 +476,7 @@ class TransactionProvider extends AccountNotifier {
       session.checkSession();
 
       if (result != null) {
-        final realTx = Transaction.fromJson(result);
+        final realTx = _requireOwnedTransaction(Transaction.fromJson(result));
 
         _reconcileTransactionInMemory(clientId, realTx);
 
@@ -686,6 +708,9 @@ class TransactionProvider extends AccountNotifier {
 
   // Helper method for syncing ledger to wallet
   void addSyncedTransaction(Transaction tx) {
+    session.checkSession();
+    _requireOwnedTransaction(tx);
+
     if (!_transactions.any((t) => t.id == tx.id)) {
       _transactions.insert(0, tx);
       _transactions.sort((a, b) => b.dateTime.compareTo(a.dateTime));
@@ -725,9 +750,12 @@ class TransactionProvider extends AccountNotifier {
         limit: 25,
       );
 
+      session.checkSession();
+
       if (newData.isNotEmpty) {
         final newTransactions = newData
             .map((data) => Transaction.fromJson(data))
+            .map(_requireOwnedTransaction)
             .toList();
 
         // Append new ones and reconcile any matching pending local transactions

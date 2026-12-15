@@ -31,6 +31,9 @@ class Transaction {
   @HiveField(8)
   final String? paymentMethod;
 
+  @HiveField(9)
+  final String? userId;
+
   Transaction({
     required this.id,
     required this.title,
@@ -41,6 +44,7 @@ class Transaction {
     this.itemId,
     this.ledgerId,
     this.paymentMethod,
+    this.userId,
   });
 
   String get description => title;
@@ -60,6 +64,7 @@ class Transaction {
       itemId: json['itemId'],
       ledgerId: json['ledgerId'],
       paymentMethod: json['paymentMethod'],
+      userId: json['userId']?.toString(),
     );
   }
 

@@ -273,7 +273,7 @@ void main() {
             if (path.endsWith('/transactions') && request.method == 'POST') {
               final body = jsonDecode(request.body) as Map<String, dynamic>;
               final id = body['id'] as String;
-              serverTxs[id] = {...body, '\$id': id};
+              serverTxs[id] = {...body, '\$id': id, 'userId': 'userA'};
               return http.Response(jsonEncode(serverTxs[id]), 201);
             }
             return http.Response('[]', 200);
@@ -292,6 +292,7 @@ void main() {
             25,
             (i) => {
               'id': 'srv_$i',
+              'userId': 'userA',
               'title': 'Server $i',
               'amount': 10,
               'isExpense': true,
@@ -412,7 +413,7 @@ void main() {
               final list = serverByUser[currentPrincipal]!;
               final existingIdx = list.indexWhere((t) => t['id'] == id);
               if (existingIdx == -1) {
-                final doc = {...body, '\$id': id};
+                final doc = {...body, '\$id': id, 'userId': currentPrincipal};
                 list.add(doc);
                 return http.Response(jsonEncode(doc), 201);
               }
@@ -448,6 +449,7 @@ void main() {
           25,
           (i) => {
             'id': 'srv_$i',
+            'userId': 'userA',
             'title': 'Server $i',
             'amount': 10,
             'isExpense': true,
