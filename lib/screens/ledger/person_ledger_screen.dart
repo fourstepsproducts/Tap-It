@@ -10,6 +10,7 @@ import '../../providers/ledger_provider.dart';
 import '../../providers/user_provider.dart';
 import '../../models/ledger_transaction.dart';
 import '../../services/appwrite_service.dart';
+
 typedef OnAddTransactionCallback =
     Future<String?> Function(
       String name,
@@ -92,7 +93,8 @@ class _PersonLedgerScreenState extends State<PersonLedgerScreen> {
     if (n1 == n2) return true;
     final minLen = n1.length < n2.length ? n1.length : n2.length;
     if (minLen >= 7) {
-      return n1.substring(n1.length - minLen) == n2.substring(n2.length - minLen);
+      return n1.substring(n1.length - minLen) ==
+          n2.substring(n2.length - minLen);
     }
     return false;
   }
@@ -528,7 +530,11 @@ class _PersonLedgerScreenState extends State<PersonLedgerScreen> {
                       lastDate: DateTime.now().add(const Duration(days: 365)),
                       onDateChanged: (date) {
                         setState(() {
-                          final normalized = DateTime(date.year, date.month, date.day);
+                          final normalized = DateTime(
+                            date.year,
+                            date.month,
+                            date.day,
+                          );
                           if (selectedDates.contains(normalized)) {
                             selectedDates.remove(normalized);
                           } else {
@@ -541,14 +547,18 @@ class _PersonLedgerScreenState extends State<PersonLedgerScreen> {
                     if (selectedDates.isNotEmpty)
                       Wrap(
                         spacing: 8,
-                        children: selectedDates.map((d) => Chip(
-                          label: Text('${d.day}/${d.month}/${d.year}'),
-                          onDeleted: () {
-                            setState(() {
-                              selectedDates.remove(d);
-                            });
-                          },
-                        )).toList(),
+                        children: selectedDates
+                            .map(
+                              (d) => Chip(
+                                label: Text('${d.day}/${d.month}/${d.year}'),
+                                onDeleted: () {
+                                  setState(() {
+                                    selectedDates.remove(d);
+                                  });
+                                },
+                              ),
+                            )
+                            .toList(),
                       ),
                   ],
                 ),
@@ -588,16 +598,22 @@ class _PersonLedgerScreenState extends State<PersonLedgerScreen> {
 
       if (user != null) {
         for (var date in dates) {
-          final scheduledTime = DateTime(date.year, date.month, date.day, 10, 0); // 10 AM default
+          final scheduledTime = DateTime(
+            date.year,
+            date.month,
+            date.day,
+            10,
+            0,
+          ); // 10 AM default
           await _service.sendNotification(
             userId: user['userId'],
             title: 'Payment Nudge',
             message: 'Friendly reminder to settle up!',
             type: 'nudge',
-            scheduledDate: scheduledTime.toIso8601String(),
+            scheduledDate: scheduledTime.toUtc().toIso8601String(),
           );
         }
-        
+
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -1630,7 +1646,9 @@ class _PersonLedgerScreenState extends State<PersonLedgerScreen> {
                           color: Theme.of(context).colorScheme.onSurface,
                           fontSize: 14,
                         ),
-                        dialogBackgroundColor: Theme.of(context).colorScheme.surface,
+                        dialogBackgroundColor: Theme.of(
+                          context,
+                        ).colorScheme.surface,
                         dialogTextStyle: GoogleFonts.inter(
                           color: Theme.of(context).colorScheme.onSurface,
                           fontSize: 15,
@@ -1642,11 +1660,15 @@ class _PersonLedgerScreenState extends State<PersonLedgerScreen> {
                         searchDecoration: InputDecoration(
                           hintText: 'Search country',
                           hintStyle: GoogleFonts.inter(
-                            color: Theme.of(context).colorScheme.onSurface.withOpacity(0.5),
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurface.withOpacity(0.5),
                           ),
                           prefixIcon: Icon(
                             Icons.search,
-                            color: Theme.of(context).colorScheme.onSurface.withOpacity(0.7),
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurface.withOpacity(0.7),
                           ),
                         ),
                         boxDecoration: BoxDecoration(

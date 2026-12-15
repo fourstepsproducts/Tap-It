@@ -52,7 +52,7 @@ class InvestmentTransaction {
       'amount': amount,
       'pricePerUnit': pricePerUnit,
       'quantity': quantity,
-      'dateTime': dateTime.toIso8601String(),
+      'dateTime': dateTime.toUtc().toIso8601String(),
       'note': note,
     };
   }
@@ -66,7 +66,7 @@ class InvestmentTransaction {
       amount: (json['amount'] ?? 0).toDouble(),
       pricePerUnit: (json['pricePerUnit'])?.toDouble(),
       quantity: (json['quantity'])?.toDouble(),
-      dateTime: DateTime.parse(json['dateTime']),
+      dateTime: DateTime.parse(json['dateTime']).toLocal(),
       note: json['note'],
     );
   }

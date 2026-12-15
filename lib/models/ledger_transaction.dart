@@ -96,7 +96,7 @@ class LedgerTransaction {
       'receiverPhone': receiverPhone,
       'amount': amount,
       'description': description,
-      'dateTime': dateTime.toIso8601String(),
+      'dateTime': dateTime.toUtc().toIso8601String(),
       'status': status,
       'receiverId': receiverId,
       'creatorId': creatorId,

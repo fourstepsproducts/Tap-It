@@ -55,7 +55,7 @@ class Transaction {
       isExpense: json['isExpense'] ?? true,
       dateTime: DateTime.parse(
         json['dateTime'] ?? DateTime.now().toIso8601String(),
-      ),
+      ).toLocal(),
       categoryId: json['categoryId'],
       itemId: json['itemId'],
       ledgerId: json['ledgerId'],
@@ -69,7 +69,7 @@ class Transaction {
       'title': title,
       'amount': amount,
       'isExpense': isExpense,
-      'dateTime': dateTime.toIso8601String(),
+      'dateTime': dateTime.toUtc().toIso8601String(),
       'categoryId': categoryId,
       'itemId': itemId,
       'ledgerId': ledgerId,

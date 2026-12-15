@@ -48,7 +48,7 @@ class Investment {
       'investedAmount': investedAmount,
       'currentAmount': currentAmount,
       'quantity': quantity,
-      'lastUpdated': lastUpdated.toIso8601String(),
+      'lastUpdated': lastUpdated.toUtc().toIso8601String(),
     };
   }
 

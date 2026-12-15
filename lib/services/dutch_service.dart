@@ -17,7 +17,11 @@ class DutchService {
     Map<String, String>? query,
   }) async {
     final result = await _api.request('GET', path, query: query);
-    final rawList = result == null ? const [] : result is List ? result : (result['documents'] as List);
+    final rawList = result == null
+        ? const []
+        : result is List
+        ? result
+        : (result['documents'] as List);
     return rawList.map((d) => Map<String, dynamic>.from(d)).toList();
   }
 
@@ -218,13 +222,9 @@ class DutchService {
     DateTime? endDate,
   }) async {
     final query = <String, String>{
-      if (startDate != null) 'startDate': startDate.toIso8601String(),
-      if (endDate != null) 'endDate': endDate.toIso8601String(),
+      if (startDate != null) 'startDate': startDate.toUtc().toIso8601String(),
+      if (endDate != null) 'endDate': endDate.toUtc().toIso8601String(),
     };
-    await _api.request(
-      'DELETE',
-      '/dutch',
-      query: query.isEmpty ? null : query,
-    );
+    await _api.request('DELETE', '/dutch', query: query.isEmpty ? null : query);
   }
 }

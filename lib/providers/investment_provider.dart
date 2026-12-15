@@ -81,12 +81,9 @@ class InvestmentProvider extends AccountNotifier {
       // Sort investments by current amount for top 3
       final sortedInv = List<Investment>.from(_investments);
       sortedInv.sort((a, b) => b.currentAmount.compareTo(a.currentAmount));
-      
+
       final top3 = sortedInv.take(3).map((inv) {
-        return {
-          'title': inv.name,
-          'id': inv.id,
-        };
+        return {'title': inv.name, 'id': inv.id};
       }).toList();
 
       session.checkSession();
@@ -104,7 +101,9 @@ class InvestmentProvider extends AccountNotifier {
 
   Future<void> _initHive() async {
     if (_isHiveInitialized) return;
-    _investmentBox = await Hive.openBox<Investment>(ApiClient.boxName('investments', _owner));
+    _investmentBox = await Hive.openBox<Investment>(
+      ApiClient.boxName('investments', _owner),
+    );
     _transactionBox = await Hive.openBox<InvestmentTransaction>(
       ApiClient.boxName('investment_transactions', _owner),
     );
@@ -313,7 +312,7 @@ class InvestmentProvider extends AccountNotifier {
 
     await _appwriteService.updateInvestment(id, {
       'currentAmount': newValue,
-      'lastUpdated': DateTime.now().toIso8601String(),
+      'lastUpdated': DateTime.now().toUtc().toIso8601String(),
     });
   }
 
@@ -413,7 +412,7 @@ class InvestmentProvider extends AccountNotifier {
       'amount': amount,
       'quantity': quantity,
       'pricePerUnit': price,
-      'dateTime': tempTx.dateTime.toIso8601String(),
+      'dateTime': tempTx.dateTime.toUtc().toIso8601String(),
     });
     session.checkSession();
 

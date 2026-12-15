@@ -83,7 +83,7 @@ class UserProfile {
       'email': email,
       'phone': phone,
       'photoUrl': photoUrl,
-      'joinDate': joinDate.toIso8601String(),
+      'joinDate': joinDate.toUtc().toIso8601String(),
       'banks': banks,
       // Store as JSON string for Appwrite string attribute, or Map if supported
       'primaryPaymentMethods': primaryPaymentMethods,

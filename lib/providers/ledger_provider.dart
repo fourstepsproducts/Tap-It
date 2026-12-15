@@ -77,9 +77,15 @@ class LedgerProvider extends AccountNotifier {
 
   Future<void> _initHive() async {
     if (_isHiveInitialized) return;
-    _ledgerBox = await Hive.openBox<LedgerTransaction>(ApiClient.boxName('ledger', _owner));
-    _hiddenPeopleBox = await Hive.openBox<String>(ApiClient.boxName('hidden_people', _owner));
-    _softDeletedPeopleBox = await Hive.openBox<String>(ApiClient.boxName('soft_deleted_people', _owner));
+    _ledgerBox = await Hive.openBox<LedgerTransaction>(
+      ApiClient.boxName('ledger', _owner),
+    );
+    _hiddenPeopleBox = await Hive.openBox<String>(
+      ApiClient.boxName('hidden_people', _owner),
+    );
+    _softDeletedPeopleBox = await Hive.openBox<String>(
+      ApiClient.boxName('soft_deleted_people', _owner),
+    );
     _hiddenPeople = _hiddenPeopleBox.values.toList();
     _softDeletedPeople = _softDeletedPeopleBox.values.toList();
     _isHiveInitialized = true;
@@ -330,7 +336,7 @@ class LedgerProvider extends AccountNotifier {
         'receiverId': actualReceiverId ?? '',
         'amount': amount.abs(),
         'description': description,
-        'dateTime': now.toIso8601String(),
+        'dateTime': now.toUtc().toIso8601String(),
         'status': status,
       });
       session.checkSession();
@@ -621,7 +627,7 @@ class LedgerProvider extends AccountNotifier {
               'title': title,
               'amount': ledgerTx.amount,
               'isExpense': isExpense,
-              'dateTime': ledgerTx.dateTime.toIso8601String(),
+              'dateTime': ledgerTx.dateTime.toUtc().toIso8601String(),
               'categoryId': categoryId,
               'ledgerId': ledgerTx.id,
             });
@@ -662,8 +668,9 @@ class LedgerProvider extends AccountNotifier {
         } else if (_currentUserId != null && t.receiverId == _currentUserId) {
           totalReceived += t.amount;
         } else {
-           // fallback logic
-           totalReceived += t.amount; // Assume received if we can't tell (to match dashboard fallback for incoming)
+          // fallback logic
+          totalReceived += t
+              .amount; // Assume received if we can't tell (to match dashboard fallback for incoming)
         }
       }
 
@@ -675,7 +682,9 @@ class LedgerProvider extends AccountNotifier {
       final top3 = recentTx.take(3).map((t) {
         bool isSent = (_currentUserId != null && t.senderId == _currentUserId);
         return {
-          'title': isSent ? 'Lent to ${t.receiverName}' : 'Borrowed from ${t.senderName}',
+          'title': isSent
+              ? 'Lent to ${t.receiverName}'
+              : 'Borrowed from ${t.senderName}',
           'id': t.id,
         };
       }).toList();
@@ -683,8 +692,8 @@ class LedgerProvider extends AccountNotifier {
       session.checkSession();
       await WidgetService.updateLedgerWidgetData(
         netBalance: netBalance,
-        youGet: totalSent,      // Money you sent is money you get back
-        youOwe: totalReceived,  // Money you received is money you owe
+        youGet: totalSent, // Money you sent is money you get back
+        youOwe: totalReceived, // Money you received is money you owe
         currency: symbol,
         recentItems: top3,
       );
@@ -739,7 +748,8 @@ class LedgerProvider extends AccountNotifier {
     if (n1 == n2) return true;
     final minLen = n1.length < n2.length ? n1.length : n2.length;
     if (minLen >= 7) {
-      return n1.substring(n1.length - minLen) == n2.substring(n2.length - minLen);
+      return n1.substring(n1.length - minLen) ==
+          n2.substring(n2.length - minLen);
     }
     return false;
   }

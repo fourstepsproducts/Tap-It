@@ -100,7 +100,8 @@ class Goal {
       'icon': icon,
       'targetDate': targetDate?.toIso8601String(),
       'isCompleted': isCompleted,
-      if (completedAt != null) 'completedAt': completedAt?.toIso8601String(),
+      if (completedAt != null)
+        'completedAt': completedAt?.toUtc().toIso8601String(),
     };
   }
 }
