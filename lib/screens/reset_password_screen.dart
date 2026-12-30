@@ -4,15 +4,15 @@ import '../services/api_client.dart';
 
 class ResetPasswordScreen extends StatefulWidget {
   final String email;
+  final String resetToken;
 
-  const ResetPasswordScreen({super.key, required this.email});
+  const ResetPasswordScreen({super.key, required this.email, required this.resetToken});
 
   @override
   State<ResetPasswordScreen> createState() => _ResetPasswordScreenState();
 }
 
 class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
-  final _codeController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
   bool _isLoading = false;
@@ -22,7 +22,6 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
 
   @override
   void dispose() {
-    _codeController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
     super.dispose();
@@ -64,12 +63,12 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
     try {
       await ApiClient().request('POST', '/auth/reset-password', body: {
         'email': widget.email,
-        'code': _codeController.text.trim(),
+        'resetToken': widget.resetToken,
         'password': password,
       });
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Password reset. Sign in with your new password.')),
+        const SnackBar(content: Text('Password updated successfully.')),
       );
       Navigator.of(context).popUntil((route) => route.isFirst);
     } catch (e) {
@@ -145,15 +144,6 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                     ),
                     const SizedBox(height: 32),
                     
-                    TextField(
-                      controller: _codeController,
-                      keyboardType: TextInputType.number,
-                      maxLength: 6,
-                      autofillHints: const [AutofillHints.oneTimeCode],
-                      style: const TextStyle(color: Color(0xFF1E1E1E)),
-                      decoration: const InputDecoration(labelText: 'Recovery code'),
-                    ),
-                    const SizedBox(height: 16),
                     // New Password
                     TextField(
                       controller: _passwordController,
@@ -272,7 +262,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                               ),
                             )
                           : Text(
-                              'Reset Password',
+                              'Update Password',
                               style: GoogleFonts.inter(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w600,

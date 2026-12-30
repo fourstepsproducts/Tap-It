@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../services/api_client.dart';
-import 'reset_password_screen.dart';
+import 'otp_verification_screen.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key});
@@ -53,7 +53,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       await ApiClient().request('POST', '/auth/forgot-password', body: {'email': email});
       if (!mounted) return;
       await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => ResetPasswordScreen(email: email),
+        builder: (_) => OtpVerificationScreen(email: email),
       ));
     } catch (e) {
       if (mounted) setState(() => _errorMessage = e is ApiException ? e.message : 'Could not reach the server. Please try again.');

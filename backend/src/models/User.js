@@ -17,6 +17,8 @@ const UserSchema = new mongoose.Schema(
     },
     emailVerification: { type: Boolean, default: false },
     phoneVerification: { type: Boolean, default: false },
+    tokenVersion: { type: Number, default: 0 },
+    recovery: { type: mongoose.Schema.Types.Mixed, default: undefined, select: false },
   },
   {
     timestamps: true,
