@@ -97,6 +97,20 @@ class MyApp extends StatelessWidget {
               debugShowCheckedModeBanner: false,
               themeMode: themeProvider.themeMode,
               theme: ThemeData(
+                splashColor: Colors.transparent,
+                highlightColor: Colors.transparent,
+                hoverColor: Colors.transparent,
+                splashFactory: NoSplash.splashFactory,
+                textButtonTheme: const TextButtonThemeData(
+                  style: ButtonStyle(
+                    overlayColor: WidgetStatePropertyAll(Colors.transparent),
+                  ),
+                ),
+                iconButtonTheme: const IconButtonThemeData(
+                  style: ButtonStyle(
+                    overlayColor: WidgetStatePropertyAll(Colors.transparent),
+                  ),
+                ),
                 colorScheme: ColorScheme.light(
                   primary: themeProvider.seedColor,
                   onPrimary: Colors.white,
@@ -132,6 +146,20 @@ class MyApp extends StatelessWidget {
                 ),
               ),
               darkTheme: ThemeData(
+                splashColor: Colors.transparent,
+                highlightColor: Colors.transparent,
+                hoverColor: Colors.transparent,
+                splashFactory: NoSplash.splashFactory,
+                textButtonTheme: const TextButtonThemeData(
+                  style: ButtonStyle(
+                    overlayColor: WidgetStatePropertyAll(Colors.transparent),
+                  ),
+                ),
+                iconButtonTheme: const IconButtonThemeData(
+                  style: ButtonStyle(
+                    overlayColor: WidgetStatePropertyAll(Colors.transparent),
+                  ),
+                ),
                 colorScheme: ColorScheme.dark(
                   primary: themeProvider.seedColor,
                   onPrimary: Colors.white,

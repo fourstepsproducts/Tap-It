@@ -341,6 +341,7 @@ class TransactionProvider extends AccountNotifier {
           icon: item.icon,
           dueDay: item.dueDay,
           isVariable: item.isVariable,
+          entryMode: item.entryMode,
           order: localOrder,
         );
       }).toList();
@@ -401,6 +402,7 @@ class TransactionProvider extends AccountNotifier {
         icon: item.icon,
         dueDay: item.dueDay,
         isVariable: item.isVariable,
+        entryMode: item.entryMode,
         order: newOrder,
       );
 
@@ -583,6 +585,8 @@ class TransactionProvider extends AccountNotifier {
         isVariable:
             data['isVariable'] ??
             oldItem.isVariable, // Ensure isVariable copied
+        entryMode: data['entryMode'] ?? oldItem.entryMode,
+        order: data['order'] ?? oldItem.order,
       );
 
       // 3. Update local state immediately

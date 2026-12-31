@@ -21,22 +21,24 @@ const getItems = async (req, res) => {
 // POST /api/items
 const createItem = async (req, res) => {
   try {
-    const { title, categoryId, amount, isExpense, frequency, icon, dueDay, reminderEnabled, isVariable, order } = req.body;
+    const { title, categoryId, amount, isExpense, frequency, icon, dueDay, reminderEnabled, isVariable, entryMode, order } = req.body;
     if (!title || !categoryId) {
       return res.status(400).json({ success: false, message: 'Item title and categoryId are required.' });
     }
+    const resolvedEntryMode = entryMode === 'enter_amount' ? 'enter_amount' : 'one_tap';
     const item = await Item.create({
       _id: req.body.$id || req.body.id || generateId(),
       userId: req.user.id,
       categoryId,
       title: title.trim(),
-      amount: Number(amount) || 0,
+      amount: resolvedEntryMode === 'enter_amount' ? (Number(amount) || 0) : (Number(amount) || 0),
       isExpense: isExpense !== undefined ? isExpense : true,
       frequency: frequency || 'daily',
       icon: icon || null,
       dueDay: dueDay !== undefined ? dueDay : null,
       reminderEnabled: !!reminderEnabled,
       isVariable: !!isVariable,
+      entryMode: resolvedEntryMode,
       order: Number(order) || 9999,
       usageCount: 0,
     });
@@ -53,7 +55,7 @@ const updateItem = async (req, res) => {
     if (!item) {
       return res.status(404).json({ success: false, message: 'Item not found.' });
     }
-    const fields = ['title', 'categoryId', 'amount', 'isExpense', 'frequency', 'icon', 'dueDay', 'reminderEnabled', 'isVariable', 'order', 'usageCount'];
+    const fields = ['title', 'categoryId', 'amount', 'isExpense', 'frequency', 'icon', 'dueDay', 'reminderEnabled', 'isVariable', 'entryMode', 'order', 'usageCount'];
     for (const f of fields) {
       if (req.body[f] !== undefined) {
         item[f] = req.body[f];

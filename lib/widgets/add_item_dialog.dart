@@ -19,6 +19,7 @@ class AddItemDialog extends StatefulWidget {
   existingItem; // Item to add transaction from (One-Time mode equivalent)
   final bool isDaily; // Default frequency
   final bool initialIsVariable; // Default to variable mode
+  final String entryMode; // 'one_tap' | 'enter_amount'
 
   const AddItemDialog({
     super.key,
@@ -27,6 +28,7 @@ class AddItemDialog extends StatefulWidget {
     this.existingItem,
     this.isDaily = true,
     this.initialIsVariable = false,
+    this.entryMode = 'one_tap',
   });
 
   @override
@@ -392,7 +394,9 @@ class _AddItemDialogState extends State<AddItemDialog> {
               ),
               const SizedBox(height: 16),
 
-              if (_mode != EntryMode.flexi) ...[
+              if (_mode != EntryMode.flexi &&
+                  ((widget.editingItem?.entryMode ?? widget.entryMode) != 'enter_amount' ||
+                      _mode == EntryMode.oneTime)) ...[
                 TextField(
                   controller: _amountController,
                   keyboardType: TextInputType.number,
@@ -821,7 +825,12 @@ class _AddItemDialogState extends State<AddItemDialog> {
       return;
     }
 
-    if (_mode != EntryMode.flexi && _amountController.text.isEmpty) {
+    final effectiveEntryMode = widget.editingItem?.entryMode ?? widget.entryMode;
+    final isEnterAmount = effectiveEntryMode == 'enter_amount';
+
+    if (_mode != EntryMode.flexi &&
+        !(isEnterAmount && _mode != EntryMode.oneTime) &&
+        _amountController.text.isEmpty) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Please enter an amount')));
@@ -864,7 +873,7 @@ class _AddItemDialogState extends State<AddItemDialog> {
     // Consolidate Save Logic
     final itemData = {
       'title': _titleController.text,
-      'amount': _mode == EntryMode.flexi
+      'amount': (_mode == EntryMode.flexi || isEnterAmount)
           ? 0.0
           : (double.tryParse(_amountController.text) ?? 0.0),
       'frequency': _isDaily ? 'daily' : 'monthly',
@@ -873,6 +882,7 @@ class _AddItemDialogState extends State<AddItemDialog> {
       'icon': _selectedIcon,
       'dueDay': _isDaily ? null : _dueDay,
       'isVariable': _mode == EntryMode.flexi,
+      'entryMode': effectiveEntryMode,
       // userId handled by backend service
     };
 

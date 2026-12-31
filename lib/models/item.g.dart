@@ -29,13 +29,14 @@ class ItemAdapter extends TypeAdapter<Item> {
       dueDay: fields[9] as int?,
       isVariable: fields[10] as bool?,
       order: (fields[11] as int?) ?? 9999,
+      entryMode: (fields[12] as String?) ?? 'one_tap',
     );
   }
 
   @override
   void write(BinaryWriter writer, Item obj) {
     writer
-      ..writeByte(12)
+      ..writeByte(13)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -59,7 +60,9 @@ class ItemAdapter extends TypeAdapter<Item> {
       ..writeByte(10)
       ..write(obj.isVariable)
       ..writeByte(11)
-      ..write(obj.order);
+      ..write(obj.order)
+      ..writeByte(12)
+      ..write(obj.entryMode);
   }
 
   @override

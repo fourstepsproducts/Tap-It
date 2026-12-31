@@ -14,6 +14,7 @@ const ItemSchema = new mongoose.Schema(
     dueDay: { type: Number, default: null },
     reminderEnabled: { type: Boolean, default: false },
     isVariable: { type: Boolean, default: false },
+    entryMode: { type: String, enum: ['one_tap', 'enter_amount'], default: 'one_tap' },
     order: { type: Number, default: 9999 },
   },
   {

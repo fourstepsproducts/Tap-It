@@ -40,6 +40,9 @@ class Item {
   @HiveField(11, defaultValue: 9999)
   final int order;
 
+  @HiveField(12, defaultValue: 'one_tap')
+  final String entryMode;
+
   String get name => title; // Alias match
 
   Item({
@@ -55,6 +58,7 @@ class Item {
     this.dueDay,
     this.isVariable,
     this.order = 9999,
+    this.entryMode = 'one_tap',
   });
 
   factory Item.fromJson(Map<String, dynamic> json) {
@@ -73,6 +77,7 @@ class Item {
           json['isVariable'] ??
           (json['frequency']?.toString().trim().toLowerCase() == 'variable'),
       order: json['order'] ?? 9999,
+      entryMode: (json['entryMode'] == 'enter_amount') ? 'enter_amount' : 'one_tap',
     );
   }
 
@@ -88,6 +93,7 @@ class Item {
       'icon': icon,
       'dueDay': dueDay,
       'isVariable': isVariable,
+      'entryMode': entryMode,
     };
   }
 }

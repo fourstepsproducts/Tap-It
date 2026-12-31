@@ -26,6 +26,7 @@ class PersonalDashboard extends StatefulWidget {
 }
 
 class _PersonalDashboardState extends State<PersonalDashboard> {
+  String _quickEntrySection = 'one_tap'; // 'one_tap' | 'enter_amount'
   String _entryMode = 'daily'; // daily, monthly, variable
   bool _isReordering = false; // Track reordering mode
 
@@ -138,61 +139,210 @@ class _PersonalDashboardState extends State<PersonalDashboard> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    _isReordering ? 'Reordering Items...' : 'Quick Entries',
-                    style: GoogleFonts.inter(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
+                  Expanded(
+                    child: Text(
+                      _isReordering ? 'Reordering Items...' : 'Quick Entries',
+                      style: GoogleFonts.inter(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  _isReordering
-                      ? TextButton.icon(
-                          onPressed: () =>
-                              setState(() => _isReordering = false),
-                          icon: const Icon(Icons.check),
-                          label: const Text('Done'),
-                          style: TextButton.styleFrom(
-                            foregroundColor: colorScheme.primary,
+                  if (_isReordering)
+                    TextButton.icon(
+                      onPressed: () => setState(() => _isReordering = false),
+                      icon: const Icon(Icons.check),
+                      label: const Text('Done'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: colorScheme.primary,
+                      ),
+                    )
+                  else
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        PopupMenuButton<String>(
+                          initialValue: _entryMode,
+                          position: PopupMenuPosition.under,
+                          offset: const Offset(0, 6),
+                          color: const Color(0xFF1C1C1E),
+                          elevation: 8,
+                          constraints: const BoxConstraints(
+                            minWidth: 135,
+                            maxWidth: 145,
                           ),
-                        )
-                      : IconButton(
-                          onPressed: _showAddItemDialog, // Updated
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            side: BorderSide(
+                              color: Colors.white.withOpacity(0.08),
+                              width: 1,
+                            ),
+                          ),
+                          onSelected: (val) {
+                            setState(() => _entryMode = val);
+                          },
+                          itemBuilder: (context) {
+                            const options = [
+                              ('daily', 'Daily'),
+                              ('monthly', 'Monthly'),
+                              ('variable', 'Flexi'),
+                            ];
+                            return options.map((opt) {
+                              final isSelected = _entryMode == opt.$1;
+                              return PopupMenuItem<String>(
+                                value: opt.$1,
+                                height: 40,
+                                padding: const EdgeInsets.symmetric(horizontal: 14),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      opt.$2,
+                                      style: GoogleFonts.inter(
+                                        fontSize: 13.5,
+                                        fontWeight: isSelected
+                                            ? FontWeight.w600
+                                            : FontWeight.w500,
+                                        color: isSelected
+                                            ? colorScheme.primary
+                                            : Colors.white.withOpacity(0.9),
+                                      ),
+                                    ),
+                                    if (isSelected)
+                                      Icon(
+                                        Icons.check_rounded,
+                                        size: 16,
+                                        color: colorScheme.primary,
+                                      ),
+                                  ],
+                                ),
+                              );
+                            }).toList();
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 4,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  _entryMode == 'daily'
+                                      ? 'Daily'
+                                      : (_entryMode == 'monthly'
+                                          ? 'Monthly'
+                                          : 'Flexi'),
+                                  style: GoogleFonts.inter(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w500,
+                                    color: Theme.of(context).brightness ==
+                                            Brightness.dark
+                                        ? Colors.white.withOpacity(0.9)
+                                        : Colors.black87,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  size: 18,
+                                  color: Colors.grey[400],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        IconButton(
+                          onPressed: _showAddItemDialog,
                           icon: const Icon(Icons.add_circle),
                           color: colorScheme.primary,
                         ),
+                      ],
+                    ),
                 ],
               ),
 
               const SizedBox(height: 12),
 
-              Container(
-                decoration: BoxDecoration(
-                  color: Theme.of(context).cardColor,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min, // Center content
+              // Full-width Material-style underline tabs (Fixed Amount | Custom Amount)
+              Column(
+                children: [
+                  Row(
                     children: [
-                      _buildToggleOption(
-                        'Daily',
-                        _entryMode == 'daily',
-                        () => setState(() => _entryMode = 'daily'),
+                      Expanded(
+                        child: InkWell(
+                          onTap: () => setState(() => _quickEntrySection = 'one_tap'),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            child: Text(
+                              'Fixed Amount',
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.inter(
+                                fontSize: 14,
+                                fontWeight: _quickEntrySection == 'one_tap'
+                                    ? FontWeight.bold
+                                    : FontWeight.w500,
+                                color: _quickEntrySection == 'one_tap'
+                                    ? (Theme.of(context).brightness == Brightness.dark
+                                        ? Colors.white
+                                        : Colors.black87)
+                                    : Colors.grey,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
-                      _buildToggleOption(
-                        'Monthly',
-                        _entryMode == 'monthly',
-                        () => setState(() => _entryMode = 'monthly'),
-                      ),
-                      _buildToggleOption(
-                        'Flexi',
-                        _entryMode == 'variable',
-                        () => setState(() => _entryMode = 'variable'),
+                      Expanded(
+                        child: InkWell(
+                          onTap: () => setState(() => _quickEntrySection = 'enter_amount'),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            child: Text(
+                              'Custom Amount',
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.inter(
+                                fontSize: 14,
+                                fontWeight: _quickEntrySection == 'enter_amount'
+                                    ? FontWeight.bold
+                                    : FontWeight.w500,
+                                color: _quickEntrySection == 'enter_amount'
+                                    ? (Theme.of(context).brightness == Brightness.dark
+                                        ? Colors.white
+                                        : Colors.black87)
+                                    : Colors.grey,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ],
                   ),
-                ),
+                  Stack(
+                    children: [
+                      Container(
+                        height: 1,
+                        width: double.infinity,
+                        color: Colors.grey.withOpacity(0.25),
+                      ),
+                      AnimatedAlign(
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeInOut,
+                        alignment: _quickEntrySection == 'one_tap'
+                            ? Alignment.centerLeft
+                            : Alignment.centerRight,
+                        child: FractionallySizedBox(
+                          widthFactor: 0.5,
+                          child: Container(
+                            height: 2.5,
+                            color: colorScheme.primary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
 
               const SizedBox(height: 16),
@@ -204,6 +354,7 @@ class _PersonalDashboardState extends State<PersonalDashboard> {
                 }
 
                 final items = provider.items.where((item) {
+                  if (item.entryMode != _quickEntrySection) return false;
                   if (_entryMode == 'variable') {
                     return item.isVariable ?? false;
                   } else {
@@ -895,7 +1046,7 @@ class _PersonalDashboardState extends State<PersonalDashboard> {
       onTap: _isReordering
           ? null
           : () async {
-              if (item.isVariable) {
+              if (item.entryMode == 'enter_amount' || (item.isVariable ?? false)) {
                 await _showVariableEntryDialog(item);
                 return;
               }
@@ -957,17 +1108,19 @@ class _PersonalDashboardState extends State<PersonalDashboard> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    displayAmount,
-                    style: GoogleFonts.inter(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: item.isVariable
-                          ? Colors.amber.shade700
-                          : (item.isExpense ? Colors.red : Colors.green),
+                  if (item.entryMode != 'enter_amount') ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      displayAmount,
+                      style: GoogleFonts.inter(
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                        color: item.isVariable
+                            ? Colors.amber.shade700
+                            : (item.isExpense ? Colors.red : Colors.green),
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -1148,6 +1301,7 @@ class _PersonalDashboardState extends State<PersonalDashboard> {
         isDaily: preSelectedIsDaily ?? (_entryMode == 'daily'),
         initialIsVariable:
             preSelectedIsVariable ?? (_entryMode == 'variable'), // NEW
+        entryMode: editingItem?.entryMode ?? _quickEntrySection,
       ),
     );
   }
